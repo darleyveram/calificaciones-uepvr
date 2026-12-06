@@ -1422,6 +1422,19 @@
       cambiarFiltro();
     }
 
+    function toggleControlesConsultaFaltas(mostrar) {
+  const ids = [
+    'boxFaltasCurso',
+    'boxFaltasFechaIni',
+    'boxFaltasFechaFin',
+    'accionesConsultaFaltas'
+  ];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('d-none', !mostrar);
+  });
+}
+
     function cambiarFiltro() {
       const modo = document.getElementById('selectModo').value;
       const cursoId = document.getElementById('selectCurso').value;
@@ -1443,6 +1456,9 @@
       const accNomina = document.getElementById('accionesNomina');
       const accIndor = document.getElementById('accionesIndor');
       const accConsultaFaltas = document.getElementById('accionesConsultaFaltas');
+
+      toggleControlesConsultaFaltas(false);
+if (accAsist) accAsist.classList.add('d-none');
       
 
       const accInfParcial = document.getElementById('accionesInformeParcial');
@@ -1472,11 +1488,37 @@
       }
 
       if (modo === 'consulta_faltas') {
-        if (accConsultaFaltas) accConsultaFaltas.classList.remove('d-none');
-        controles.forEach(b => b.disabled = false);
-        cargarVistaConsultaFaltas();
-        return;
-      }
+  toggleControlesConsultaFaltas(true);
+
+  if (typeof boxCurso !== 'undefined' && boxCurso) boxCurso.classList.add('d-none');
+  if (typeof boxMateria !== 'undefined' && boxMateria) boxMateria.classList.add('d-none');
+  if (typeof boxVista !== 'undefined' && boxVista) boxVista.classList.add('d-none');
+  if (typeof boxParcialAsist !== 'undefined' && boxParcialAsist) boxParcialAsist.classList.add('d-none');
+  if (typeof boxParcialTut !== 'undefined' && boxParcialTut) boxParcialTut.classList.add('d-none');
+  if (typeof boxTrimestre !== 'undefined' && boxTrimestre) boxTrimestre.classList.add('d-none');
+
+  [
+    accAsist, accParcial, accComp, accResumen, accAnual,
+    accTutoria, accCertificados, accIncidencias, accNomina,
+    accIndor, accInfParcial, accRevInf, accMejores
+  ].forEach(el => { if (el) el.classList.add('d-none'); });
+
+  const selFaltasCurso = document.getElementById('selectFaltasCurso');
+  if (selFaltasCurso && selFaltasCurso.options.length <= 1 && Array.isArray(todosCursos)) {
+    selFaltasCurso.innerHTML = '<option value="TODOS">Todos los cursos</option>' +
+      todosCursos.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+  }
+
+  const hoyEC = new Date().toLocaleString("sv-SE", { timeZone: "America/Guayaquil" }).substring(0, 10);
+  const fIni = document.getElementById('fechaFaltasInicio');
+  const fFin = document.getElementById('fechaFaltasFin');
+  if (fIni && !fIni.value) fIni.value = hoyEC;
+  if (fFin && !fFin.value) fFin.value = hoyEC;
+
+  controles.forEach(b => b.disabled = false);
+  cargarVistaConsultaFaltas();
+  return;
+}
 
       if (modo === 'mejores_estudiantes') {
         if (!cursoId || !asigId || !trimestreVal || (trimestreVal !== 'anual' && !vistaVal)) { 
@@ -1539,11 +1581,22 @@
       }
 
       if (modo === 'asistencia') {
-        accAsist.classList.remove('d-none');
-        if (!cursoId || !trimestreVal || !parcialAsistVal) { controles.forEach(b => b.disabled = true); document.getElementById('contenedorTabla').innerHTML = '<div class="py-4 text-muted text-center">Seleccione Curso, Trimestre y Parcial para gestionar la Asistencia.</div>'; return; }
-        controles.forEach(b => b.disabled = false);
-        cargarVistaAsistencia(); return;
-      }
+  toggleControlesConsultaFaltas(false);
+  if (typeof boxCurso !== 'undefined' && boxCurso) boxCurso.classList.remove('d-none');
+  if (typeof boxTrimestre !== 'undefined' && boxTrimestre) boxTrimestre.classList.remove('d-none');
+  if (typeof optAnual !== 'undefined' && optAnual) optAnual.classList.remove('d-none');
+  if (typeof boxParcialAsist !== 'undefined' && boxParcialAsist) boxParcialAsist.classList.remove('d-none');
+
+  accAsist.classList.remove('d-none');
+  if (!cursoId || !trimestreVal || !parcialAsistVal) {
+    controles.forEach(b => b.disabled = true);
+    document.getElementById('contenedorTabla').innerHTML = '<div class="py-4 text-muted text-center">Seleccione Curso, Trimestre y Parcial para gestionar la Asistencia.</div>';
+    return;
+  }
+  controles.forEach(b => b.disabled = false);
+  cargarVistaAsistencia();
+  return;
+}
 
       if (modo === 'comportamiento') {
         accComp.classList.remove('d-none');
