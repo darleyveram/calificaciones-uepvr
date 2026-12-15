@@ -208,6 +208,8 @@
               <option value="informe_parcial" id="optModoInformeParcial" class="text-primary fw-bold">📝 Informe de Aprendizaje Parcial</option>
               <option value="revision_informes" id="optModoRevisionInformes" class="d-none fw-bold" style="color: #6f42c1;">📝 Revisión de Informes (Admin)</option>
               <option value="asistencia" id="optModoAsistencia" class="d-none">📅 Control Diario de Asistencia</option>
+              <option value="nomina_inasistencias" id="optModoNominaInasistencias" class="d-none text-danger fw-bold">📋 Nómina de Inasistencias</option>
+              <option value="consulta_faltas" id="optModoConsultaFaltas" class="d-none text-danger fw-bold">🚨 Consulta de Faltas (Inspectores)</option>
               <option value="comportamiento" id="optModoComportamiento" class="d-none">🤝 Evaluación de Comportamiento</option>
               <option value="tutoria" id="optModoTutoria" class="d-none">📊 Reportes y Libretas de Tutoría</option>
               <option value="reporte_estudiante" id="optModoReporteEstudiante" class="d-none">🧑‍🎓 Reporte Total por Estudiante</option>
@@ -344,6 +346,30 @@
               <option value="trimestre">Informe / Libreta Trimestral</option>
             </select>
           </div>
+
+          <!-- FILTROS: CONSULTA DE FALTAS POR RANGO (INSPECTORES) -->
+<div class="col-6 col-md-2 d-none" id="boxFaltasCurso">
+  <label class="form-label mb-1 fw-bold small text-danger">Curso / Grado:</label>
+  <select id="selectFaltasCurso" class="form-select form-select-sm border-danger" onchange="cambiarFiltro()">
+    <option value="TODOS">Todos los cursos</option>
+  </select>
+</div>
+
+<div class="col-6 col-md-2 d-none" id="boxFaltasFechaIni">
+  <label class="form-label mb-1 fw-bold small text-danger">Fecha Inicial:</label>
+  <input type="date" id="fechaFaltasInicio" class="form-control form-control-sm border-danger" onchange="cambiarFiltro()">
+</div>
+
+<div class="col-6 col-md-2 d-none" id="boxFaltasFechaFin">
+  <label class="form-label mb-1 fw-bold small text-danger">Fecha Final:</label>
+  <input type="date" id="fechaFaltasFin" class="form-control form-control-sm border-danger" onchange="cambiarFiltro()">
+</div>
+
+<div class="col-12 col-md-2 text-end pt-2 pt-md-3 d-none" id="accionesConsultaFaltas">
+  <button class="btn btn-danger btn-sm px-3 fw-bold shadow-sm" onclick="exportarConsultaFaltasPDF()">
+    <i class="bi bi-file-pdf me-1"></i> PDF Faltas
+  </button>
+</div>
 
           <div class="col-12 col-md-3 text-end pt-2 pt-md-3" id="accionesParcial">
             <button class="btn btn-outline-primary btn-sm me-1 btn-control" onclick="agregarActividad(1)" disabled title="Añadir columna a Insumo 1">+ Ins. 1</button>
@@ -991,11 +1017,14 @@
 
         if (esTutor) document.getElementById('badgeTutorInfo').classList.remove('d-none');
         if (puedeVerAsistencia) {
-            document.getElementById('optModoAsistencia').classList.remove('d-none');
-            document.getElementById('optModoComportamiento').classList.remove('d-none');
-            const optCit = document.getElementById('optModoCitaciones');
-            if (optCit) optCit.classList.remove('d-none');
-        }
+    document.getElementById('optModoAsistencia').classList.remove('d-none');
+    document.getElementById('optModoComportamiento').classList.remove('d-none');
+    const optCit = document.getElementById('optModoCitaciones');
+    if (optCit) optCit.classList.remove('d-none');
+    const optFaltas = document.getElementById('optModoConsultaFaltas');
+    if (optFaltas) optFaltas.classList.remove('d-none');
+    document.getElementById("optModoNominaInasistencias").classList.remove("d-none");
+}
         if (esAdmin || esTutor) document.getElementById('optModoTutoria').classList.remove('d-none');
         
         // --- NUEVA RESTRICCIÓN PARA EL REPORTE TOTAL ---
@@ -1134,6 +1163,7 @@
     }
 
     function alCambiarModo() {
+    ++currentViewRequestId;
     const modo = document.getElementById('selectModo').value;
     const esAdmin = usuarioActualPerfil?.rol === 'admin';
     const puedeVerAsistencia = (esAdmin || usuarioActualPerfil?.puede_gestionar_asistencia === true);
@@ -1150,7 +1180,7 @@
         return alCambiarModo(); // Reinicia la vista a una zona segura y detiene la ejecución
     }
 
-    const modulosAsistencia = ['asistencia', 'comportamiento', 'citaciones'];
+    const modulosAsistencia = ['asistencia', 'comportamiento', 'citaciones', 'consulta_faltas', 'nomina_inasistencias'];
     if (!puedeVerAsistencia && modulosAsistencia.includes(modo)) {
         alert('⚠️ ALERTA DE SEGURIDAD: Este módulo requiere permisos especiales de Inspección o Rectorado.');
         document.getElementById('selectModo').value = 'calificaciones';
@@ -1162,6 +1192,7 @@
         document.getElementById('selectModo').value = 'calificaciones';
         return alCambiarModo();
     }
+      
     // ====================================================================
 
     const boxCurso = document.getElementById('boxCurso');
@@ -1195,6 +1226,35 @@
         const cursosDisponibles = esAdmin ? todosCursos : cursosTutor;
         selectCurso.innerHTML = '<option value="">Seleccione curso...</option>' + cursosDisponibles.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
     } 
+
+      else if (modo === 'consulta_faltas' || modo === 'nomina_inasistencias') {
+    boxCurso.classList.add('d-none'); boxMateria.classList.add('d-none');
+    boxVista.classList.add('d-none'); boxParcialAsist.classList.add('d-none');
+    boxParcialTut.classList.add('d-none'); boxTrimestre.classList.add('d-none');
+    optAnual.classList.add('d-none');
+
+    document.getElementById('boxFaltasCurso').classList.remove('d-none');
+    document.getElementById('boxFaltasFechaIni').classList.remove('d-none');
+    document.getElementById('boxFaltasFechaFin').classList.remove('d-none');
+    document.getElementById('accionesConsultaFaltas').classList.remove('d-none');
+
+    const selFaltasCurso = document.getElementById('selectFaltasCurso');
+    const prevCurso = selFaltasCurso.value;
+    selFaltasCurso.innerHTML = '<option value="TODOS">👉 Todos los Cursos</option>' +
+      todosCursos.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+    if (prevCurso) selFaltasCurso.value = prevCurso;
+
+    const hoyEC = new Date().toLocaleString("sv-SE", { timeZone: "America/Guayaquil" }).substring(0, 10);
+    const fIni = document.getElementById('fechaFaltasInicio');
+    const fFin = document.getElementById('fechaFaltasFin');
+    if (!fIni.value) fIni.value = hoyEC;
+    if (!fFin.value) fFin.value = hoyEC;
+
+    cambiarFiltro();
+    return;
+}
+
+      
     else if (modo === 'asistencia' || modo === 'comportamiento' || modo === 'incidencias' || modo === 'citaciones') {
         boxCurso.classList.remove('d-none'); boxMateria.classList.add('d-none'); 
         boxVista.classList.add('d-none'); 
@@ -1365,6 +1425,19 @@
       cambiarFiltro();
     }
 
+    function toggleControlesConsultaFaltas(mostrar) {
+  const ids = [
+    'boxFaltasCurso',
+    'boxFaltasFechaIni',
+    'boxFaltasFechaFin',
+    'accionesConsultaFaltas'
+  ];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('d-none', !mostrar);
+  });
+}
+
     function cambiarFiltro() {
       const modo = document.getElementById('selectModo').value;
       const cursoId = document.getElementById('selectCurso').value;
@@ -1385,6 +1458,11 @@
       const accIncidencias = document.getElementById('accionesIncidencias');
       const accNomina = document.getElementById('accionesNomina');
       const accIndor = document.getElementById('accionesIndor');
+      const accConsultaFaltas = document.getElementById('accionesConsultaFaltas');
+
+      toggleControlesConsultaFaltas(false);
+if (accAsist) accAsist.classList.add('d-none');
+      
 
       const accInfParcial = document.getElementById('accionesInformeParcial');
       if (accInfParcial) accInfParcial.classList.add('d-none'); 
@@ -1393,6 +1471,7 @@
       if (accNomina) accNomina.classList.add('d-none');
       const accMejores = document.getElementById('accionesMejoresEst');
       if (accMejores) accMejores.classList.add('d-none');
+      if (accConsultaFaltas) accConsultaFaltas.classList.add('d-none');
       
       accParcial.classList.add('d-none'); accComp.classList.add('d-none'); accResumen.classList.add('d-none'); accAnual.classList.add('d-none'); accAsist.classList.add('d-none'); accTutoria.classList.add('d-none');
       if (accCertificados) accCertificados.classList.add('d-none');
@@ -1410,6 +1489,41 @@
               document.getElementById('boxVista').classList.add('d-none');
           }
       }
+
+      if (modo === 'consulta_faltas' || modo === 'nomina_inasistencias') {
+  toggleControlesConsultaFaltas(true);
+
+  if (typeof boxCurso !== 'undefined' && boxCurso) boxCurso.classList.add('d-none');
+  if (typeof boxMateria !== 'undefined' && boxMateria) boxMateria.classList.add('d-none');
+  if (typeof boxVista !== 'undefined' && boxVista) boxVista.classList.add('d-none');
+  if (typeof boxParcialAsist !== 'undefined' && boxParcialAsist) boxParcialAsist.classList.add('d-none');
+  if (typeof boxParcialTut !== 'undefined' && boxParcialTut) boxParcialTut.classList.add('d-none');
+  if (typeof boxTrimestre !== 'undefined' && boxTrimestre) boxTrimestre.classList.add('d-none');
+
+  [
+    accAsist, accParcial, accComp, accResumen, accAnual,
+    accTutoria, accCertificados, accIncidencias, accNomina,
+    accIndor, accInfParcial, accRevInf, accMejores
+  ].forEach(el => { if (el) el.classList.add('d-none'); });
+
+  const selFaltasCurso = document.getElementById('selectFaltasCurso');
+  if (selFaltasCurso && selFaltasCurso.options.length <= 1 && Array.isArray(todosCursos)) {
+    selFaltasCurso.innerHTML = '<option value="TODOS">Todos los cursos</option>' +
+      todosCursos.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+  }
+
+  const hoyEC = new Date().toLocaleString("sv-SE", { timeZone: "America/Guayaquil" }).substring(0, 10);
+  const fIni = document.getElementById('fechaFaltasInicio');
+  const fFin = document.getElementById('fechaFaltasFin');
+  if (fIni && !fIni.value) fIni.value = hoyEC;
+  if (fFin && !fFin.value) fFin.value = hoyEC;
+
+  controles.forEach(b => b.disabled = false);
+  document.getElementById('accionesConsultaFaltas').classList.toggle('d-none', modo === 'nomina_inasistencias');
+  if (modo === 'nomina_inasistencias') cargarNominaInasistencias();
+  else cargarVistaConsultaFaltas();
+  return;
+}
 
       if (modo === 'mejores_estudiantes') {
         if (!cursoId || !asigId || !trimestreVal || (trimestreVal !== 'anual' && !vistaVal)) { 
@@ -1463,7 +1577,10 @@
       }
       
       if (modo === 'tutoria') {
+        document.getElementById('boxMateria').classList.add('d-none');
+        document.getElementById('boxParcialTutoria').classList.remove('d-none');
         accTutoria.classList.remove('d-none');
+        controles.forEach(b => b.disabled = !cursoId || !trimestreVal || !parcialTutVal);
         if (!cursoId || !trimestreVal || !parcialTutVal) { document.getElementById('contenedorTabla').innerHTML = '<div class="py-4 text-muted text-center">Seleccione Curso, Trimestre y Tipo de Reporte para consultar.</div>'; return; }
         const esAdmin = usuarioActualPerfil?.rol === 'admin';
         if (esAdmin) { document.getElementById('btnDescargarTodasLibretas').classList.remove('d-none'); document.getElementById('btnDescargarZipIndividuales').classList.remove('d-none'); document.getElementById('btnDescargarSabanaTutoria').classList.add('d-none'); } 
@@ -1472,11 +1589,22 @@
       }
 
       if (modo === 'asistencia') {
-        accAsist.classList.remove('d-none');
-        if (!cursoId || !trimestreVal || !parcialAsistVal) { controles.forEach(b => b.disabled = true); document.getElementById('contenedorTabla').innerHTML = '<div class="py-4 text-muted text-center">Seleccione Curso, Trimestre y Parcial para gestionar la Asistencia.</div>'; return; }
-        controles.forEach(b => b.disabled = false);
-        cargarVistaAsistencia(); return;
-      }
+  toggleControlesConsultaFaltas(false);
+  if (typeof boxCurso !== 'undefined' && boxCurso) boxCurso.classList.remove('d-none');
+  if (typeof boxTrimestre !== 'undefined' && boxTrimestre) boxTrimestre.classList.remove('d-none');
+  if (typeof optAnual !== 'undefined' && optAnual) optAnual.classList.remove('d-none');
+  if (typeof boxParcialAsist !== 'undefined' && boxParcialAsist) boxParcialAsist.classList.remove('d-none');
+
+  accAsist.classList.remove('d-none');
+  if (!cursoId || !trimestreVal || !parcialAsistVal) {
+    controles.forEach(b => b.disabled = true);
+    document.getElementById('contenedorTabla').innerHTML = '<div class="py-4 text-muted text-center">Seleccione Curso, Trimestre y Parcial para gestionar la Asistencia.</div>';
+    return;
+  }
+  controles.forEach(b => b.disabled = false);
+  cargarVistaAsistencia();
+  return;
+}
 
       if (modo === 'comportamiento') {
         accComp.classList.remove('d-none');
@@ -1534,7 +1662,7 @@
       if (trimestreVal === 'anual') cargarVistaResumenAnual();
       else if (vistaVal === 'resumen_trimestre') cargarVistaResumenTrimestre();
       else cargarVistaParcial(vistaVal === 'p1' ? 1 : 2);
-    }
+}
 
     async function cargarVistaAsistencia() {
       const reqId = ++currentViewRequestId;
@@ -9363,6 +9491,374 @@ async function exportarVisorHorarioPDF() {
             if(modalUniversalInst) modalUniversalInst.hide();
         }
         // =========================================================================
+
+    // =========================================================================
+// MÓDULO: CONSULTA DE FALTAS POR RANGO DE FECHAS (INSPECTORES)
+// =========================================================================
+let datosReporteFaltasActual = null;
+
+function obtenerFechasEnRango(fIniStr, fFinStr) {
+  const fechas = [];
+  let cur = new Date(fIniStr + 'T00:00:00');
+  const fin = new Date(fFinStr + 'T00:00:00');
+  while (cur <= fin) {
+    const yyyy = cur.getFullYear();
+    const mm = String(cur.getMonth() + 1).padStart(2, '0');
+    const dd = String(cur.getDate()).padStart(2, '0');
+    fechas.push(`${yyyy}-${mm}-${dd}`);
+    cur.setDate(cur.getDate() + 1);
+  }
+  return fechas;
+}
+
+async function cargarVistaConsultaFaltas() {
+  const reqId = ++currentViewRequestId;
+  const contenedor = document.getElementById('contenedorTabla');
+  const cursoSel = document.getElementById('selectFaltasCurso')?.value || 'TODOS';
+  const fIni = document.getElementById('fechaFaltasInicio')?.value;
+  const fFin = document.getElementById('fechaFaltasFin')?.value;
+
+  if (!fIni || !fFin) {
+    contenedor.innerHTML = '<div class="py-4 text-muted text-center">Seleccione fecha inicial y fecha final.</div>';
+    return;
+  }
+  if (fIni > fFin) {
+    contenedor.innerHTML = '<div class="py-4 text-danger text-center fw-bold">La fecha inicial no puede ser mayor que la fecha final.</div>';
+    return;
+  }
+
+  contenedor.innerHTML = '<div class="py-4 text-center"><div class="spinner-border text-danger me-2"></div>Consultando inasistencias en el rango seleccionado...</div>';
+
+  try {
+    const cursosIds = cursoSel === 'TODOS'
+      ? todosCursos.map(c => c.id)
+      : [parseInt(cursoSel)];
+
+    if (cursosIds.length === 0) {
+      contenedor.innerHTML = '<div class="py-4 text-warning text-center fw-bold">No hay cursos disponibles.</div>';
+      return;
+    }
+
+    const { data: estBruto, error: errEst } = await supabaseClient
+      .from('estudiantes')
+      .select('id, nombres, cedula, curso_id, modalidad, estado')
+      .in('curso_id', cursosIds)
+      .order('nombres');
+    if (errEst) throw errEst;
+    if (reqId !== currentViewRequestId) return;
+
+    const estFiltrados = procesarEstudiantesModalidad(estBruto || []);
+    const estMap = new Map();
+    estFiltrados.forEach(e => estMap.set(e.id, e));
+
+    const { data: asistRows, error: errAsist } = await supabaseClient
+      .from('asistencia_estudiantes')
+      .select('curso_id, estudiante_id, registro_diario')
+      .in('curso_id', cursosIds);
+    if (errAsist) throw errAsist;
+    if (reqId !== currentViewRequestId) return;
+
+    const fechasRango = obtenerFechasEnRango(fIni, fFin);
+    const cursosMap = new Map();
+    todosCursos.forEach(c => cursosMap.set(String(c.id), c.nombre));
+
+    // Estructura: fecha -> cursoId -> { faltas: [], justificadas: [] }
+    const detallePorFecha = {};
+    fechasRango.forEach(f => {
+      detallePorFecha[f] = {};
+      cursosIds.forEach(cId => {
+        detallePorFecha[f][String(cId)] = {
+          cursoId: cId,
+          cursoNombre: cursosMap.get(String(cId)) || 'Curso',
+          faltas: [],
+          justificadas: []
+        };
+      });
+    });
+
+    const resumenPorEstudiante = new Map();
+
+    (asistRows || []).forEach(row => {
+      const est = estMap.get(row.estudiante_id);
+      if (!est) return;
+      const reg = row.registro_diario;
+      if (!reg || typeof reg !== 'object') return;
+
+      const cKey = String(row.curso_id);
+      fechasRango.forEach(fechaIso => {
+        const marca = String(reg[fechaIso] || '').toUpperCase().trim();
+        if (marca === 'F' || marca === 'J') {
+          const bucket = detallePorFecha[fechaIso]?.[cKey];
+          if (bucket) {
+            const existe = bucket.faltas.some(x => x.id === est.id) || bucket.justificadas.some(x => x.id === est.id);
+            if (!existe) {
+              if (marca === 'F') bucket.faltas.push(est);
+              else bucket.justificadas.push(est);
+            }
+          }
+
+          if (!resumenPorEstudiante.has(est.id)) {
+            resumenPorEstudiante.set(est.id, {
+              id: est.id,
+              nombres: est.nombres,
+              cursoNombre: cursosMap.get(cKey) || 'Curso',
+              modalidad: est.modalidad,
+              estado: est.estado,
+              totalF: 0,
+              totalJ: 0,
+              fechasF: []
+            });
+          }
+          const rEst = resumenPorEstudiante.get(est.id);
+          if (marca === 'F') {
+            rEst.totalF++;
+            rEst.fechasF.push(fechaIso);
+          } else if (marca === 'J') {
+            rEst.totalJ++;
+          }
+        }
+      });
+    });
+
+    let totalFaltasRango = 0;
+    let totalJustificadasRango = 0;
+    const filasDetalle = [];
+
+    fechasRango.forEach(fechaIso => {
+      cursosIds.forEach(cId => {
+        const g = detallePorFecha[fechaIso][String(cId)];
+        totalFaltasRango += g.faltas.length;
+        totalJustificadasRango += g.justificadas.length;
+        if (g.faltas.length > 0 || g.justificadas.length > 0) {
+          filasDetalle.push({ fecha: fechaIso, ...g });
+        }
+      });
+    });
+
+    const listaEstFaltas = Array.from(resumenPorEstudiante.values())
+      .sort((a, b) => b.totalF - a.totalF || a.nombres.localeCompare(b.nombres));
+
+    datosReporteFaltasActual = {
+      fIni,
+      fFin,
+      cursoLabel: cursoSel === 'TODOS' ? 'TODOS LOS CURSOS' : (cursosMap.get(String(cursoSel)) || 'CURSO'),
+      totalFaltasRango,
+      totalJustificadasRango,
+      estudiantesAfectados: listaEstFaltas.length,
+      filasDetalle,
+      listaEstFaltas
+    };
+
+    const html = `
+      <div class="p-3 bg-light">
+        <div class="row g-2 mb-3 text-center">
+          <div class="col-4">
+            <div class="p-2 bg-white border rounded shadow-sm border-start border-danger border-4">
+              <div class="text-muted small fw-bold">TOTAL FALTAS (F)</div>
+              <h4 class="mb-0 fw-bold text-danger">${totalFaltasRango}</h4>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="p-2 bg-white border rounded shadow-sm border-start border-primary border-4">
+              <div class="text-muted small fw-bold">JUSTIFICADAS (J)</div>
+              <h4 class="mb-0 fw-bold text-primary">${totalJustificadasRango}</h4>
+            </div>
+          </div>
+          <div class="col-4">
+            <div class="p-2 bg-white border rounded shadow-sm border-start border-dark border-4">
+              <div class="text-muted small fw-bold">ESTUDIANTES CON FALTAS/J</div>
+              <h4 class="mb-0 fw-bold text-dark">${listaEstFaltas.length}</h4>
+            </div>
+          </div>
+        </div>
+
+        <h6 class="fw-bold text-danger mb-2"><i class="bi bi-calendar-x-fill me-1"></i>Detalle por Fecha y Curso</h6>
+        <div class="table-responsive mb-4 bg-white border rounded shadow-sm">
+          <table class="table table-bordered table-hover table-sm mb-0 align-middle">
+            <thead class="table-dark">
+              <tr>
+                <th style="width: 105px;">Fecha</th>
+                <th style="width: 130px;">Curso</th>
+                <th style="width: 85px;">Cant. Faltas</th>
+                <th class="text-start">Estudiantes que Faltaron (F) / Justificados (J)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${filasDetalle.length === 0
+                ? '<tr><td colspan="4" class="text-center py-3 text-success fw-bold">No se registran faltas (F) ni justificadas (J) en el rango seleccionado.</td></tr>'
+                : filasDetalle.map(item => {
+                    const txtF = item.faltas.map(e => `<span class="badge bg-danger me-1 mb-1">${e.nombres} (F)</span>`).join('');
+                    const txtJ = item.justificadas.map(e => `<span class="badge bg-primary me-1 mb-1">${e.nombres} (J)</span>`).join('');
+                    return `
+                      <tr>
+                        <td class="fw-bold text-nowrap">${item.fecha}</td>
+                        <td class="fw-bold text-primary">${item.cursoNombre}</td>
+                        <td><span class="badge bg-danger fs-6">${item.faltas.length} F</span></td>
+                        <td class="text-start">${txtF}${txtJ}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <h6 class="fw-bold text-dark mb-2"><i class="bi bi-people-fill me-1"></i>Acumulado por Estudiante en el Rango</h6>
+        <div class="table-responsive bg-white border rounded shadow-sm">
+          <table class="table table-bordered table-hover table-sm mb-0 align-middle">
+            <thead class="table-secondary">
+              <tr>
+                <th style="width: 45px;">N°</th>
+                <th class="text-start">Estudiante</th>
+                <th>Curso</th>
+                <th style="width: 80px;">Faltas (F)</th>
+                <th style="width: 80px;">Justif. (J)</th>
+                <th class="text-start">Fechas con Falta (F)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${listaEstFaltas.length === 0
+                ? '<tr><td colspan="6" class="text-center py-3 text-muted">Sin registros acumulados.</td></tr>'
+                : listaEstFaltas.map((r, i) => `
+                    <tr>
+                      <td class="fw-bold text-muted">${i + 1}</td>
+                      <td class="text-start fw-bold">${r.nombres}${badgeDistancia(r.modalidad)}${badgeEstado(r.estado)}</td>
+                      <td>${r.cursoNombre}</td>
+                      <td><span class="badge bg-danger">${r.totalF}</span></td>
+                      <td><span class="badge bg-primary">${r.totalJ}</span></td>
+                      <td class="text-start"><small class="text-danger fw-semibold">${r.fechasF.join(', ') || '-'}</small></td>
+                    </tr>
+                  `).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    if (reqId === currentViewRequestId) {
+      contenedor.innerHTML = html;
+    }
+  } catch (err) {
+    if (reqId === currentViewRequestId) {
+      contenedor.innerHTML = `<div class="py-4 text-danger text-center fw-bold">Error al consultar faltas: ${err.message}</div>`;
+    }
+  }
+}
+
+async function exportarConsultaFaltasPDF() {
+  if (!datosReporteFaltasActual) return alert('No hay datos cargados para exportar.');
+
+  const btn = document.querySelector('#accionesConsultaFaltas button');
+  const originalHtml = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>'; }
+
+  try {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ compress: true, orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const d = datosReporteFaltasActual;
+
+    const nomArriba = (infoInstitucion?.nombre_arriba || 'Unidad Educativa Particular').toUpperCase();
+    const nomAbajo = (infoInstitucion?.nombre_abajo || '"Vicente Rocafuerte"').toUpperCase();
+    const periodo = infoInstitucion?.periodo_lectivo || '2026-2027';
+
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(30, 41, 59);
+    doc.text(nomArriba, 148.5, 13, { align: 'center' });
+    doc.setFontSize(14); doc.setTextColor(220, 38, 38);
+    doc.text(nomAbajo, 148.5, 19, { align: 'center' });
+    doc.setFontSize(10); doc.setTextColor(15, 23, 42);
+    doc.text(`REPORTE DE INASISTENCIAS POR RANGO (${d.fIni} AL ${d.fFin}) - ${d.cursoLabel}`, 148.5, 25, { align: 'center' });
+    doc.setFontSize(8); doc.setFont('helvetica', 'normal');
+    doc.text(`Año Lectivo: ${periodo} | Total Faltas (F): ${d.totalFaltasRango} | Justificadas (J): ${d.totalJustificadasRango}`, 148.5, 30, { align: 'center' });
+
+    const bodyDetalle = d.filasDetalle.map(item => {
+      const nombresStr = [
+        ...item.faltas.map(e => `${e.nombres} (F)`),
+        ...item.justificadas.map(e => `${e.nombres} (J)`)
+      ].join(', ');
+      return [item.fecha, item.cursoNombre, String(item.faltas.length), nombresStr || '-'];
+    });
+
+    doc.autoTable({
+      startY: 34,
+      head: [['Fecha', 'Curso', 'Faltas (F)', 'Estudiantes que Faltaron / Justificados']],
+      body: bodyDetalle.length > 0 ? bodyDetalle : [[`${d.fIni} - ${d.fFin}`, d.cursoLabel, '0', 'Sin faltas registradas']],
+      theme: 'grid',
+      styles: { fontSize: 7.5, cellPadding: 1.5, valign: 'middle' },
+      headStyles: { fillColor: [220, 53, 69], textColor: [255, 255, 255], halign: 'center' },
+      columnStyles: { 0: { cellWidth: 24, halign: 'center' }, 1: { cellWidth: 38 }, 2: { cellWidth: 22, halign: 'center', fontStyle: 'bold' }, 3: { cellWidth: 193 } }
+    });
+
+    doc.save(`Faltas_${d.cursoLabel.replace(/\s+/g, '_')}_${d.fIni}_a_${d.fFin}.pdf`);
+  } catch (err) {
+    alert('Error al exportar PDF de faltas: ' + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = originalHtml; }
+  }
+}
+
+// === NÓMINA DE INASISTENCIAS: comunicación copiable ===
+function fechaNomina(iso) { return iso.split('-').reverse().join('-'); }
+function permisoNominaInasistencias() {
+  return usuarioActualPerfil?.rol === 'admin' || usuarioActualPerfil?.puede_gestionar_asistencia === true;
+}
+function mensajeNominaInasistencias(grupos, inicio, fin, hoy) {
+  const periodo = inicio === fin ? `el día ${fechaNomina(inicio)}` : `del ${fechaNomina(inicio)} al ${fechaNomina(fin)}`;
+  const cuerpo = grupos.map(g => `Nómina de estudiantes de ${g.nombre}, que no asistieron a clases ${periodo}.\n\n` + g.lista.map((e,i) => `${i+1}.- ${e.nombres.toLocaleUpperCase('es-EC')}${e.falta ? '' : ' (J)'}`).join('\n')).join('\n\n');
+  return `Pichincha, ${fechaNomina(hoy)}.\n\nSres.\nPADRES Y MADRES DE FAMILIA DE LA UNIDAD EDUCATIVA VICENTE ROCAFUERTE.\nPresente. -\n\nSaludos cordiales:\n\n${cuerpo}\n\nRuego justificar su inasistencia, para su efecto debe adquirir la especie en secretaría.\n\nGracias por su comprensión y colaboración.\n\nProf. Solange Saltos G.\n         INSP. GENERAL`;
+}
+async function leerPaginasNomina(tabla, campos, ids) {
+  const filas = [];
+  for (let desde = 0;;) {
+    const {data,error} = await supabaseClient.from(tabla).select(campos).in('curso_id',ids).order('id').range(desde,desde+499);
+    if (error) throw error;
+    if (!data?.length) break;
+    filas.push(...data); desde += data.length;
+  }
+  return filas;
+}
+async function cargarNominaInasistencias() {
+  const req = ++currentViewRequestId;
+  const cont = document.getElementById('contenedorTabla');
+  const vigente = () => req === currentViewRequestId && document.getElementById('selectModo').value === 'nomina_inasistencias' && permisoNominaInasistencias();
+  const inicio = document.getElementById('fechaFaltasInicio').value;
+  const fin = document.getElementById('fechaFaltasFin').value;
+  const curso = document.getElementById('selectFaltasCurso').value;
+  if (!permisoNominaInasistencias()) { cont.textContent = 'Acceso no autorizado.'; return; }
+  if (!inicio || !fin || inicio > fin) { cont.textContent = 'Seleccione un rango de fechas válido.'; return; }
+  cont.innerHTML = '<div class="p-4 text-center"><span class="spinner-border text-danger"></span> Consultando inasistencias...</div>';
+  try {
+    const cursos = todosCursos.filter(c => curso === 'TODOS' || String(c.id) === curso);
+    if (!cursos.length) { cont.textContent = 'No hay cursos disponibles.'; return; }
+    const ids = cursos.map(c => c.id);
+    const [est, asist] = await Promise.all([leerPaginasNomina('estudiantes','id,nombres,curso_id,modalidad,estado',ids),leerPaginasNomina('asistencia_estudiantes','id,curso_id,estudiante_id,registro_diario',ids)]);
+    if (!vigente()) return;
+    const mapa = new Map(procesarEstudiantesModalidad(est).map(e => [String(e.id),e]));
+    const grupos = new Map(cursos.map(c => [String(c.id),{nombre:c.nombre, alumnos:new Map()}]));
+    for (const r of asist) {
+      const e = mapa.get(String(r.estudiante_id)); const g = grupos.get(String(r.curso_id));
+      if (!e || !g) continue;
+      for (const [fecha,valor] of Object.entries(r.registro_diario || {})) {
+        if (fecha < inicio || fecha > fin) continue;
+        const marca = String(valor).trim().toUpperCase();
+        if (marca !== 'F' && marca !== 'J') continue;
+        const anterior = g.alumnos.get(String(e.id));
+        g.alumnos.set(String(e.id),{nombres:e.nombres,falta:marca === 'F' || !!anterior?.falta});
+      }
+    }
+    const resultado = [...grupos.values()].map(g => ({nombre:g.nombre,lista:[...g.alumnos.values()].sort((a,b)=>a.nombres.localeCompare(b.nombres,'es'))})).filter(g=>g.lista.length);
+    if (!resultado.length) { cont.textContent = 'No se registran faltas ni justificadas en el rango seleccionado.'; return; }
+    const hoy = new Date().toLocaleString('sv-SE',{timeZone:'America/Guayaquil'}).slice(0,10);
+    cont.innerHTML = '<div class="p-3 bg-light"><h6 class="fw-bold text-danger">Nómina de Inasistencias</h6><p class="small text-muted">Vista previa del comunicado. (J): todas las inasistencias del estudiante en el rango están justificadas.</p><textarea id="textoNominaInasistencias" class="form-control mb-3" rows="18" readonly aria-label="Comunicado de inasistencias"></textarea><button id="btnCopiarNominaInasistencias" class="btn btn-success fw-bold"><i class="bi bi-clipboard me-1"></i> Copiar mensaje</button><span id="estadoCopiaNomina" class="ms-2 small" role="status"></span></div>';
+    const area = document.getElementById('textoNominaInasistencias');
+    area.value = mensajeNominaInasistencias(resultado,inicio,fin,hoy);
+    document.getElementById('btnCopiarNominaInasistencias').onclick = async () => {
+      if (!vigente()) return;
+      const estado = document.getElementById('estadoCopiaNomina');
+      try { await navigator.clipboard.writeText(area.value); estado.textContent = '¡Mensaje copiado!'; }
+      catch { area.focus(); area.select(); try { if (!document.execCommand('copy')) throw new Error(); estado.textContent = '¡Mensaje copiado!'; } catch { estado.textContent = 'Texto seleccionado. Presione Ctrl+C o use Copiar.'; } }
+    };
+  } catch (error) { if (vigente()) cont.textContent = 'Error al consultar inasistencias: ' + error.message; }
+}
+
 </script>
 </body>
 </html>
