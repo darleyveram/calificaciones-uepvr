@@ -2809,7 +2809,7 @@ if (accAsist) accAsist.classList.add('d-none');
         const btnPDF = cont.querySelector('#btnPDFResumenMateria');
         const tablaResumen = cont.querySelector('#tablaResumenMateriaCurso');
         btnPDF.disabled = false;
-        btnPDF.addEventListener('click', () => exportarPDFResumenMateriaCurso(asig, vigente, tablaResumen, btnPDF));
+        btnPDF.addEventListener('click', () => exportarPDFResumenMateriaCurso({ ...asig, ...asignacion }, vigente, tablaResumen, btnPDF));
       } catch (err) {
         if (vigente()) mensaje('No se pudo cargar el resumen: ' + err.message);
       }
@@ -2845,7 +2845,7 @@ if (accAsist) accAsist.classList.add('d-none');
       try {
         const { jsPDF } = window.jspdf || {};
         if (!jsPDF) throw new Error('No se pudo cargar la biblioteca jsPDF. Recargue la página.');
-        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+        const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
         if (typeof doc.autoTable !== 'function') throw new Error('No se pudo cargar el complemento de tablas PDF.');
         const inst = infoInstitucion || {};
         const curso = String(asig.cursos?.nombre_largo_mayuscula || asig.cursos?.nombre || '');
@@ -2857,9 +2857,32 @@ if (accAsist) accAsist.classList.add('d-none');
           Promise.resolve().then(() => obtenerBase64DesdeUrl(url))
             .then(img => { clearTimeout(t); resolve(img); }, () => { clearTimeout(t); resolve(null); });
         });
-        const [logoIzq, logoDer] = await Promise.all([
+        // La secretaria se toma de Configuración > Institución.
+        // Si existen docentes compartidos, firma el docente conectado si está asignado;
+        // al exportar como administrador, se utiliza el docente principal.
+        const idsDocentes = [asig.docente_id, asig.docente_id_2, asig.docente_id_3].filter(Boolean);
+        const idUsuario = usuarioActualPerfil?.id;
+        const idDocente = usuarioActualPerfil?.rol === 'docente' && idsDocentes.some(id => String(id) === String(idUsuario))
+          ? idUsuario : idsDocentes[0];
+        async function nombreFirmante(id) {
+          if (!id) return '';
+          const perfil = (docentesList || []).find(d => String(d.id) === String(id)) ||
+            (String(usuarioActualPerfil?.id) === String(id) ? usuarioActualPerfil : null);
+          let datos = perfil;
+          if (!datos?.nombres) {
+            try {
+              const { data, error } = await supabaseClient.from('perfiles')
+                .select('titulo,nombres,apellidos').eq('id', id).maybeSingle();
+              if (!error && data) datos = data;
+            } catch (e) { /* Dejar la línea disponible si el perfil no es visible. */ }
+          }
+          return datos?.nombres ? [datos.titulo, datos.nombres, datos.apellidos].filter(Boolean).join(' ').trim().toUpperCase() : '';
+        }
+        const [logoIzq, logoDer, nombreDocente, nombreSecretaria] = await Promise.all([
           cargarLogo(inst.logo_izquierdo || inst.logo_institucion),
-          cargarLogo(inst.logo_derecho || inst.escudo_nacional)
+          cargarLogo(inst.logo_derecho || inst.escudo_nacional),
+          nombreFirmante(idDocente),
+          nombreFirmante(inst.secretaria_id)
         ]);
         if (!vigente() || !resumenMateriaPuedeConsultar(asig, document.getElementById('selectCurso').value)) return;
         const ancho = doc.internal.pageSize.getWidth(), alto = doc.internal.pageSize.getHeight();
@@ -2867,7 +2890,7 @@ if (accAsist) accAsist.classList.add('d-none');
         // Preparar líneas con altura calculada para cursos y materias de nombres largos.
         const lineas = [];
         let y = 10;
-        function agregarLinea(texto, size, estilo, maxWidth = 218, color = [30, 41, 59]) {
+        function agregarLinea(texto, size, estilo, maxWidth = ancho - 2*margen - 52, color = [30, 41, 59]) {
           if (!texto) return;
           doc.setFont('helvetica', estilo);
           doc.setFontSize(size);
@@ -2883,18 +2906,31 @@ if (accAsist) accAsist.classList.add('d-none');
         agregarLinea('CURSO: ' + curso + '  |  MATERIA: ' + materia, 10, 'bold', ancho - 2*margen);
         agregarLinea('REPORTE DE CONSULTA — SUPLETORIO SIMULADO, NO REGISTRADO', 8, 'bold', ancho - 2*margen, [153, 76, 0]);
         const inicioTabla = y + 3;
+        const anchoTabla = ancho - 2*margen;
+        const anchoFirma = (anchoTabla - 12) / 2;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+        const nombresFirma = [nombreDocente, nombreSecretaria].map(n =>
+          doc.splitTextToSize(n || ' ', anchoFirma - 4));
+        const lineasFirmas = Math.max(1, ...nombresFirma.map(n => n.length));
+        const notaPie = 'Las notas pendientes se calculan como 0. El supletorio solo simula el resultado y no modifica la base de datos.';
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
+        const lineasPie = doc.splitTextToSize(notaPie, anchoTabla);
+        const posicionPie = alto - 10 - lineasPie.length*3.6;
+        const posicionCargo = posicionPie - 7;
+        const posicionFirma = posicionCargo - lineasFirmas*3.8 - 6;
+        const margenInferior = alto - posicionFirma + 12;
         doc.autoTable({
           head: [['N°', 'APELLIDOS Y NOMBRES', '1ER TRIM.', '2DO TRIM.', '3ER TRIM.', 'SUPLETORIO', 'CALIF. ANUAL', 'ESTADO']],
           body: datos, theme: 'grid', showHead: 'everyPage', rowPageBreak: 'avoid',
-          margin: { top: inicioTabla, bottom: 23, left: margen, right: margen },
-          styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, valign: 'middle', overflow: 'linebreak', lineWidth: 0.1, lineColor: [200, 210, 222] },
+          margin: { top: inicioTabla, bottom: margenInferior, left: margen, right: margen },
+          styles: { font: 'helvetica', fontSize: 8, cellPadding: 1.4, valign: 'middle', overflow: 'linebreak', lineWidth: 0.1, lineColor: [200, 210, 222] },
           headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
           alternateRowStyles: { fillColor: [248, 250, 252] },
           columnStyles: {
-            0: { cellWidth: 10, halign: 'center' }, 1: { cellWidth: 94, halign: 'left' },
-            2: { cellWidth: 22, halign: 'center' }, 3: { cellWidth: 22, halign: 'center' }, 4: { cellWidth: 22, halign: 'center' },
-            5: { cellWidth: 26, halign: 'center' }, 6: { cellWidth: 35, halign: 'center', fontStyle: 'bold' },
-            7: { cellWidth: 42, halign: 'center', fontStyle: 'bold' }
+            0: { cellWidth: 8, halign: 'center' }, 1: { cellWidth: 63, halign: 'left' },
+            2: { cellWidth: 15, halign: 'center' }, 3: { cellWidth: 15, halign: 'center' }, 4: { cellWidth: 15, halign: 'center' },
+            5: { cellWidth: 19, halign: 'center' }, 6: { cellWidth: 22, halign: 'center', fontStyle: 'bold' },
+            7: { cellWidth: 29, halign: 'center', fontStyle: 'bold' }
           },
           didParseCell: function ({ section, column, cell }) {
             if (section !== 'body' || column.index !== 7) return;
@@ -2909,12 +2945,23 @@ if (accAsist) accAsist.classList.add('d-none');
               doc.setFont('helvetica', l.estilo); doc.setFontSize(l.size); doc.setTextColor(...l.color);
               doc.text(l.texto, centro, l.y, { align: 'center' });
             });
-            doc.setDrawColor(203, 213, 225); doc.setLineWidth(0.2); doc.line(margen, alto-19, ancho-margen, alto-19);
-            doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
-            doc.text('Las notas pendientes se calculan como 0. El supletorio solo simula el resultado y no modifica la base de datos.', margen, alto-14);
+            doc.setDrawColor(203, 213, 225); doc.setLineWidth(0.2); doc.line(margen, posicionPie-3, ancho-margen, posicionPie-3);
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(71, 85, 105);
+            lineasPie.forEach((texto, i) => doc.text(texto, margen, posicionPie + i*3.6));
           }
         });
         const total = doc.internal.getNumberOfPages();
+        // Firmas manuscritas: solo al final del reporte, sin superponer la tabla.
+        doc.setPage(total);
+        const cargos = ['DOCENTE DE LA MATERIA', 'SECRETARIA GENERAL'];
+        [margen + anchoFirma/2, ancho-margen-anchoFirma/2].forEach((x, i) => {
+          doc.setTextColor(30, 41, 59); doc.setDrawColor(30, 41, 59); doc.setLineWidth(0.25);
+          doc.line(x-anchoFirma/2+5, posicionFirma, x+anchoFirma/2-5, posicionFirma);
+          doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+          nombresFirma[i].forEach((texto, j) => doc.text(texto, x, posicionFirma + 4 + j*3.8, { align: 'center' }));
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+          doc.text(cargos[i], x, posicionCargo, { align: 'center' });
+        });
         for (let pagina = 1; pagina <= total; pagina++) {
           doc.setPage(pagina); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
           doc.text('Página ' + pagina + ' de ' + total, ancho-margen, alto-7, { align: 'right' });
