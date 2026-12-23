@@ -92,6 +92,44 @@
     thead th.sticky-col-num, thead th.sticky-col-nombre {
         z-index: 16 !important; 
     }
+    /* Sábana anual: la barra de título permanece fuera de la zona desplazable. */
+    #contenedorTabla:has(#sabanaAnualScroll) {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden !important;
+      min-height: 0;
+      max-height: max(280px, calc(100vh - 230px)) !important;
+    }
+    #sabanaAnualCabecera { flex: 0 0 auto; min-width: 0; background: #f8f9fa; border-bottom: 2px solid #000 !important; }
+    #sabanaAnualScroll { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; }
+    #tablaSabanaAnual {
+      width: max-content;
+      min-width: 100%;
+      border-collapse: separate !important;
+      border-spacing: 0;
+      border: 0 !important;
+    }
+    #tablaSabanaAnual > :not(caption) > * { border: 0 !important; }
+    #tablaSabanaAnual th, #tablaSabanaAnual td {
+      border: 0 !important;
+      border-right: 1px solid #000 !important;
+      border-bottom: 1px solid #000 !important;
+      background-clip: border-box;
+      white-space: nowrap;
+    }
+    #tablaSabanaAnual thead { position: sticky; top: 0; z-index: 20; box-shadow: none; }
+    #tablaSabanaAnual thead tr:first-child th { border-top: 1px solid #000 !important; }
+    #tablaSabanaAnual .sticky-col-num { width: 32px; min-width: 32px; max-width: 32px; padding-left: 1px; padding-right: 1px; border-left: 1px solid #000 !important; }
+    #tablaSabanaAnual .sticky-col-nombre { left: 32px; box-shadow: none; }
+    #tablaSabanaAnual thead th.sticky-col-num, #tablaSabanaAnual thead th.sticky-col-nombre { background: #9fc5e5 !important; }
+    #tablaSabanaAnual .sabana-fin-grupo { border-right: 2px solid #000 !important; }
+    #tablaSabanaAnual .sabana-promedio { background: var(--sabana-color, #f1f3f5) !important; box-shadow: none !important; color: #000 !important; font-weight: bold; }
+    @media (max-width: 768px) {
+      #contenedorTabla:has(#sabanaAnualScroll) { max-height: max(280px, calc(100vh - 380px)) !important; }
+      #tablaSabanaAnual .sticky-col-num { width: 24px; min-width: 24px; max-width: 24px; }
+      #tablaSabanaAnual .sticky-col-nombre { left: 24px; }
+    }
+
     /* Animación del botón de tareas */
     .btn-pulse {
         animation: pulse 2s infinite;
@@ -3012,6 +3050,28 @@ if (accAsist) accAsist.classList.add('d-none');
       return n == null ? '—' : resumenMateriaFormato(n).replace('.', ',');
     }
 
+    // Paleta uniforme para la vista y el PDF: menos de 4 rojo, menos de 7 amarillo.
+    function sabanaAnualColor(n, general = false) {
+      if (n == null || !Number.isFinite(n)) return [241,243,245];
+      if (n < 4) return [248,215,218];
+      if (n < 7) return [255,243,205];
+      return general ? [207,226,243] : [217,234,211];
+    }
+    function sabanaAnualPintarPromedio(celda, nota, general = false) {
+      celda.style.setProperty('--sabana-color', 'rgb(' + sabanaAnualColor(nota,general).join(',') + ')');
+    }
+
+    // Fuente: registro de comportamiento por curso, trimestre y parcial.
+    // No exigir seis registros para mostrar un resultado provisional ni inventar 10 por ausencia.
+    function sabanaAnualComportamiento(mapa, estudianteId) {
+      const notas = [1,2,3].flatMap(t => [1,2].map(p => mapa.get(`${estudianteId}:${t}:${p}`)?.total_cuantitativo))
+        .filter(n => n != null && n !== '' && Number.isFinite(Number(n)) && Number(n)>=0 && Number(n)<=10).map(Number);
+      const cantidad = notas.length;
+      if (!cantidad) return {letra:'—', cantidad:0, promedio:null};
+      const promedio = Number((notas.reduce((s,n)=>s+n,0)/cantidad).toFixed(10));
+      return {letra:obtenerEscalaComportamiento(promedio).letra + (cantidad<6?'*':''), cantidad, promedio};
+    }
+
     async function cargarSabanaAnualCurso() {
       const req = ++currentViewRequestId, cursoId = document.getElementById('selectCurso').value;
       const cont = document.getElementById('contenedorTabla');
@@ -3062,6 +3122,9 @@ if (accAsist) accAsist.classList.add('d-none');
         compData.forEach(n => {
           const key = `${n.estudiante_id}:${n.trimestre}:${n.parcial}`;
           const anterior = cMap.get(key);
+          const nota = n.total_cuantitativo;
+          if (nota == null || nota === '' || !Number.isFinite(Number(nota)) || Number(nota)<0 || Number(nota)>10) return;
+          // Los datos llegan ordenados por id; priorizar registro general antes que uno de materia.
           if (!anterior || n.asignacion_id == null || anterior.asignacion_id != null) cMap.set(key,n);
         });
         const falta = n => n == null || n === '' || !Number.isFinite(Number(n));
@@ -3076,38 +3139,39 @@ if (accAsist) accAsist.classList.add('d-none');
             });
             return {trimestres, pendiente, esOptativa:!!a.es_optativa, supletorio:null};
           });
-          const comp = [1,2,3].flatMap(t => [1,2].map(p => cMap.get(`${e.id}:${t}:${p}`)?.total_cuantitativo));
-          const comportamiento = comp.some(falta) ? '—' : obtenerEscalaComportamiento(comp.reduce((s,n)=>s+Number(n),0)/6).letra;
-          return {num:i+1,nombre:e.nombres||'',modalidad:e.modalidad,estado:e.estado,materias,comportamiento};
+          const comp = sabanaAnualComportamiento(cMap,e.id);
+          return {num:i+1,nombre:e.nombres||'',modalidad:e.modalidad,estado:e.estado,materias,comportamiento:comp.letra,compCantidad:comp.cantidad,compPromedio:comp.promedio};
         });
         const materias = asigs.map(a => ({nombre:(a.es_optativa ? 'Optativa ('+(a.materias?.nombre||'Materia')+')' : a.materias?.nombre||'Materia'),esOptativa:!!a.es_optativa}));
-        cont.innerHTML = '<div class="p-3 bg-light border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1">Sábana anual de calificaciones</h6><div id="sabanaCursoTitulo" class="fw-bold"></div><div class="small text-muted">Supletorios de simulación, no se guardan. * Notas pendientes (se calculan como 0). Promedio general sin optativas.</div></div><button type="button" class="btn btn-danger btn-sm fw-bold" id="btnSabanaAnualPDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>Generar PDF</button></div><table id="tablaSabanaAnual" class="table table-bordered table-sm mb-0 align-middle"><thead></thead><tbody></tbody></table>';
+        cont.innerHTML = '<div id="sabanaAnualCabecera" class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1">Sábana anual de calificaciones</h6><div id="sabanaCursoTitulo" class="fw-bold"></div><div class="small text-muted">Supletorios de simulación, no se guardan. * Notas pendientes (se calculan como 0). Promedio general sin optativas. Comportamiento con *: provisional, según parciales registrados.</div></div><button type="button" class="btn btn-danger btn-sm fw-bold" id="btnSabanaAnualPDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>Generar PDF</button></div><div id="sabanaAnualScroll" tabindex="0" aria-label="Tabla de calificaciones desplazable"><table id="tablaSabanaAnual" class="table table-bordered table-sm mb-0 align-middle"><thead></thead><tbody></tbody></table></div>';
+        cont.scrollLeft=0;cont.scrollTop=0;
         cont.querySelector('#sabanaCursoTitulo').textContent = curso.nombre_largo_mayuscula || curso.nombre;
         const tabla = cont.querySelector('#tablaSabanaAnual');
         const tr1 = tabla.tHead.insertRow(), tr2=tabla.tHead.insertRow();
         function th(row,txt,col=1,rs=1,cl='') {
           const h=document.createElement('th');h.textContent=txt;h.colSpan=col;h.rowSpan=rs;h.className=cl;h.style.background='#9fc5e5';h.style.color='#172b40';row.appendChild(h);return h;
         }
-        th(tr1,'No.',1,2,'sticky-col-num');th(tr1,'Apellidos y nombres',1,2,'sticky-col-nombre');
-        materias.forEach(m=>{th(tr1,m.nombre,6);['1er T.','2do T.','3er T.','Supletorio','Promedio','Cualitativa'].forEach(txt=>{const h=th(tr2,txt);h.style.minWidth='65px';});});
-        ['Promedio general','Cualitativa','Comportamiento'].forEach(t=>th(tr1,t,1,2));
+        th(tr1,'No.',1,2,'sticky-col-num');th(tr1,'Apellidos y nombres',1,2,'sticky-col-nombre sabana-fin-grupo');
+        materias.forEach(m=>{th(tr1,m.nombre,6,1,'sabana-fin-grupo');['1er T.','2do T.','3er T.','Supletorio','Promedio','Cualitativa'].forEach((txt,i)=>{const h=th(tr2,txt,1,1,i===5?'sabana-fin-grupo':'');h.style.minWidth='65px';});});
+        ['Promedio general','Cualitativa','Comportamiento'].forEach((t,i)=>th(tr1,t,1,2,i===2?'sabana-fin-grupo':''));
         datos.forEach(d=>{
           const row=tabla.tBodies[0].insertRow();
           const td=(txt,cl='')=>{const c=row.insertCell();c.textContent=txt;c.className=cl;return c;};
-          td(d.num,'sticky-col-num');const nombre=td(d.nombre,'sticky-col-nombre');nombre.title=d.nombre;
+          td(d.num,'sticky-col-num');const nombre=td(d.nombre,'sticky-col-nombre sabana-fin-grupo');nombre.title=d.nombre;
           nombre.insertAdjacentHTML('beforeend',badgeDistancia(d.modalidad)+badgeEstado(d.estado));
           const actualizadores=[];
           d.materias.forEach(m=>{
             m.trimestres.forEach(n=>td(sabanaAnualNota(n)));
             const sup=td(''), inp=document.createElement('input');inp.type='number';inp.min='0';inp.max='10';inp.step='any';inp.className='form-control form-control-sm text-center';inp.style.minWidth='65px';inp.disabled=!resumenMateriaResultado(m.trimestres).habilitado;inp.placeholder=inp.disabled?'—':'0 a 10';inp.setAttribute('aria-label','Simular supletorio de '+d.nombre);sup.appendChild(inp);
-            const prom=td('','fw-bold table-success'), cual=td('','table-warning');
-            const update=()=>{const r=resumenMateriaResultado(m.trimestres,m.supletorio);prom.textContent=sabanaAnualNota(r.anual)+(m.pendiente?'*':'');cual.textContent=obtenerEscalaCualitativa(r.anual);};
+            const prom=td('','sabana-promedio'), cual=td('','table-warning sabana-fin-grupo');
+            const update=()=>{const r=resumenMateriaResultado(m.trimestres,m.supletorio);prom.textContent=sabanaAnualNota(r.anual)+(m.pendiente?'*':'');sabanaAnualPintarPromedio(prom,r.anual);cual.textContent=obtenerEscalaCualitativa(r.anual);};
             actualizadores.push(update);
             inp.addEventListener('input',()=>{if(!vigente())return;inp.classList.toggle('is-invalid',!inp.validity.valid);m.supletorio=inp.validity.valid&&inp.value!==''?Number(inp.value):null;update();actualizarGeneral();});
           });
-          const pg=td('','fw-bold table-primary'), cg=td('','table-warning');
-          td(d.comportamiento,'table-success');
-          function actualizarGeneral(){const n=sabanaAnualPromedio(d.materias);pg.textContent=sabanaAnualNota(n);cg.textContent=obtenerEscalaCualitativa(n);}
+          const pg=td('','sabana-promedio'), cg=td('','table-warning');
+          const celdaComp=td(d.comportamiento,'table-success sabana-fin-grupo');
+          celdaComp.title=d.compCantidad ? 'Promedio de comportamiento: '+sabanaAnualNota(d.compPromedio)+' ('+d.compCantidad+' de 6 parciales registrados)' : 'Sin registros de comportamiento para este curso';
+          function actualizarGeneral(){const n=sabanaAnualPromedio(d.materias);pg.textContent=sabanaAnualNota(n);sabanaAnualPintarPromedio(pg,n,true);cg.textContent=obtenerEscalaCualitativa(n);}
           actualizadores.forEach(fn=>fn());actualizarGeneral();
         });
         const btn=cont.querySelector('#btnSabanaAnualPDF');
@@ -3140,9 +3204,9 @@ if (accAsist) accAsist.classList.add('d-none');
         const [logoIzq,logoDer,nomRector]=await Promise.all([timeoutLogo(inst.logo_izquierdo||inst.logo_institucion),timeoutLogo(inst.logo_derecho||inst.escudo_nacional),rector()]);
         if(!vigente()||!sabanaAnualPuedeConsultar(curso))return;
         // Cabecera y cuerpo con grupos de asignaturas completos, sin cortes horizontales.
-        const azul=[159,197,229], verde=[217,234,211], amarillo=[255,242,204], totalColor=[207,226,243], compColor=[182,215,168];
+        const azul=[159,197,229], amarillo=[255,242,204], compColor=[182,215,168];
         const etiquetas=['1er Trimestre','2do Trimestre','3er Trimestre','Supletorio','Nota Cuantitativa\nPromedio','Cualitativa'];
-        function rect(x,y,w,h,fill){doc.setDrawColor(40,40,40);doc.setLineWidth(0.17);if(fill){doc.setFillColor(...fill);doc.rect(x,y,w,h,'FD');}else doc.rect(x,y,w,h,'S');}
+        function rect(x,y,w,h,fill){doc.setDrawColor(0,0,0);doc.setLineWidth(0.20);if(fill){doc.setFillColor(...fill);doc.rect(x,y,w,h,'FD');}else doc.rect(x,y,w,h,'S');}
         function texto(txt,x,y,w,h,opc={}){
           doc.setFont('times',opc.bold?'bold':'normal');doc.setFontSize(opc.size||6.5);doc.setTextColor(0,0,0);
           let size=opc.size||6.5;
@@ -3197,18 +3261,26 @@ if (accAsist) accAsist.classList.add('d-none');
                 // Limitar decimales solo en impresión; no alterar el cálculo utilizado.
                 const fmt=n=>{const t=sabanaAnualNota(n);return t.length>6?(Math.floor(n*1000)/1000).toFixed(3).replace('.',','):t;};
                 const valores=[...m.trimestres.map(fmt),m.supletorio==null?'':fmt(m.supletorio),fmt(r.anual)+(m.pendiente?'*':''),obtenerEscalaCualitativa(r.anual)];
-                valores.forEach((v,j)=>{rect(x,y,w,rh,j===4?verde:j===5?amarillo:null);texto(v,x,y,w,rh,{size:6.1,bold:j===4,single:true});x+=w;});
+                valores.forEach((v,j)=>{rect(x,y,w,rh,j===4?sabanaAnualColor(r.anual):j===5?amarillo:null);texto(v,x,y,w,rh,{size:6.1,bold:j===4,single:true});x+=w;});
               });
               if(b.final){
                 const n=sabanaAnualPromedio(d.materias);
-                [sabanaAnualNota(n),obtenerEscalaCualitativa(n),d.comportamiento].forEach((v,j)=>{rect(x,y,w,rh,[totalColor,amarillo,compColor][j]);texto(v,x,y,w,rh,{size:6.2,bold:j===0,single:true});x+=w;});
+                [sabanaAnualNota(n),obtenerEscalaCualitativa(n),d.comportamiento].forEach((v,j)=>{rect(x,y,w,rh,[sabanaAnualColor(n,true),amarillo,compColor][j]);texto(v,x,y,w,rh,{size:6.2,bold:j===0,single:true});x+=w;});
               }
               y+=rh;desde++;
             }
+            // Repasar los límites de cada materia con una línea negra más gruesa.
+            doc.setDrawColor(0,0,0);doc.setLineWidth(0.48);
+            const separaciones = [margen,margen+wNum+wNombre];
+            for(let g=1;g<=grupo.length;g++)separaciones.push(margen+wNum+wNombre+g*6*w);
+            if(b.final)separaciones.push(ancho-margen);
+            separaciones.forEach(xSep=>doc.line(xSep,yTabla,xSep,y));
+            doc.line(margen,yTabla,ancho-margen,yTabla);
+            doc.line(margen,y,ancho-margen,y);
             // El modelo de referencia tiene una línea de firma del rector en cada página.
             const firmaY=alto-23;doc.setDrawColor(0,0,0);doc.setLineWidth(0.2);doc.line(margen+6,firmaY,margen+66,firmaY);
             doc.setFont('times','bold');doc.setFontSize(8);doc.text(nomRector||'',margen+36,firmaY+4,{align:'center',maxWidth:64});doc.text('RECTOR',margen+36,firmaY+9,{align:'center'});
-            doc.setFont('times','normal');doc.setFontSize(6.7);doc.text('Supletorios simulados, no registrados. * Notas pendientes = 0. Promedio sin optativas. Comportamiento sin registro completo: —.',margen,alto-7,{maxWidth:ancho-2*margen-24});
+            doc.setFont('times','normal');doc.setFontSize(6.7);doc.text('Supletorios simulados. * Notas pendientes = 0. Promedio sin optativas. Comportamiento con *: provisional; —: sin registros.',margen,alto-7,{maxWidth:ancho-2*margen-24});
           }
         }
         const total=doc.internal.getNumberOfPages();
