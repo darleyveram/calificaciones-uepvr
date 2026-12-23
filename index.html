@@ -2728,8 +2728,15 @@ if (accAsist) accAsist.classList.add('d-none');
         const valor = n => n == null || n === '' || !Number.isFinite(Number(n)) ? 0 : Number(n);
         cont.innerHTML = `
           <div class="p-3 bg-light border-bottom">
-            <h6 class="fw-bold text-primary mb-1"><i class="bi bi-table me-2"></i>Resumen de calificaciones de materia por curso</h6>
-            <div id="tituloResumenMateria" class="fw-bold"></div>
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+              <div>
+                <h6 class="fw-bold text-primary mb-1"><i class="bi bi-table me-2"></i>Resumen de calificaciones de materia por curso</h6>
+                <div id="tituloResumenMateria" class="fw-bold"></div>
+              </div>
+              <button type="button" id="btnPDFResumenMateria" class="btn btn-danger btn-sm fw-bold" disabled>
+                <i class="bi bi-file-earmark-pdf-fill me-1"></i> Generar PDF
+              </button>
+            </div>
             <div class="small text-muted mt-1"><i class="bi bi-lock me-1"></i> Solo lectura. El supletorio es una simulación temporal; no modifica ni guarda calificaciones. Las notas aún no registradas se calculan como 0, igual que en el resumen anual existente.</div>
           </div>
           <table class="table table-bordered table-sm mb-0 align-middle" id="tablaResumenMateriaCurso" style="min-width: 850px">
@@ -2799,11 +2806,128 @@ if (accAsist) accAsist.classList.add('d-none');
           actualizar();
           tbody.appendChild(fila);
         });
+        const btnPDF = cont.querySelector('#btnPDFResumenMateria');
+        const tablaResumen = cont.querySelector('#tablaResumenMateriaCurso');
+        btnPDF.disabled = false;
+        btnPDF.addEventListener('click', () => exportarPDFResumenMateriaCurso(asig, vigente, tablaResumen, btnPDF));
       } catch (err) {
         if (vigente()) mensaje('No se pudo cargar el resumen: ' + err.message);
       }
     }
 
+
+    async function exportarPDFResumenMateriaCurso(asig, vigente, tabla, btn) {
+      if (!vigente() || !resumenMateriaPuedeConsultar(asig, document.getElementById('selectCurso').value)) return;
+      const filas = Array.from(tabla.tBodies[0]?.rows || []);
+      if (!filas.length) return alert('No hay estudiantes para exportar.');
+      // No exportar una simulación inválida. Capturar la vista actual antes de esperar los logotipos.
+      const invalido = filas.map(f => f.querySelector('.resumen-supletorio'))
+        .find(input => input && !input.disabled && !input.validity.valid);
+      if (invalido) {
+        invalido.focus();
+        return alert('Ingrese una nota de supletorio válida entre 0 y 10.');
+      }
+      const datos = filas.map(f => {
+        const c = f.cells;
+        const sup = f.querySelector('.resumen-supletorio');
+        const marcas = Array.from(c[1].querySelectorAll('.badge')).map(b => b.textContent.trim()).filter(Boolean);
+        const nombre = (c[1].title || c[1].textContent.trim()) + (marcas.length ? ' (' + marcas.join(', ') + ')' : '');
+        return [
+          c[0].textContent.trim(), nombre,
+          c[2].textContent.trim(), c[3].textContent.trim(), c[4].textContent.trim(),
+          sup && !sup.disabled && sup.value !== '' ? resumenMateriaFormato(Number(sup.value)) : '—',
+          c[6].textContent.trim(), c[7].textContent.trim()
+        ];
+      });
+      const htmlOriginal = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Generando PDF...';
+      try {
+        const { jsPDF } = window.jspdf || {};
+        if (!jsPDF) throw new Error('No se pudo cargar la biblioteca jsPDF. Recargue la página.');
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+        if (typeof doc.autoTable !== 'function') throw new Error('No se pudo cargar el complemento de tablas PDF.');
+        const inst = infoInstitucion || {};
+        const curso = String(asig.cursos?.nombre_largo_mayuscula || asig.cursos?.nombre || '');
+        const materia = String(asig.materias?.nombre || '');
+        const fecha = new Date().toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil' });
+        // Límite de espera para que un logo externo no bloquee la descarga.
+        const cargarLogo = url => new Promise(resolve => {
+          const t = setTimeout(() => resolve(null), 4000);
+          Promise.resolve().then(() => obtenerBase64DesdeUrl(url))
+            .then(img => { clearTimeout(t); resolve(img); }, () => { clearTimeout(t); resolve(null); });
+        });
+        const [logoIzq, logoDer] = await Promise.all([
+          cargarLogo(inst.logo_izquierdo || inst.logo_institucion),
+          cargarLogo(inst.logo_derecho || inst.escudo_nacional)
+        ]);
+        if (!vigente() || !resumenMateriaPuedeConsultar(asig, document.getElementById('selectCurso').value)) return;
+        const ancho = doc.internal.pageSize.getWidth(), alto = doc.internal.pageSize.getHeight();
+        const centro = ancho / 2, margen = 12;
+        // Preparar líneas con altura calculada para cursos y materias de nombres largos.
+        const lineas = [];
+        let y = 10;
+        function agregarLinea(texto, size, estilo, maxWidth = 218, color = [30, 41, 59]) {
+          if (!texto) return;
+          doc.setFont('helvetica', estilo);
+          doc.setFontSize(size);
+          const partes = doc.splitTextToSize(String(texto), maxWidth);
+          const salto = Math.max(4, size * 0.3528 * 1.16);
+          partes.forEach(parte => { lineas.push({ texto: parte, y, size, estilo, color }); y += salto; });
+        }
+        agregarLinea((inst.nombre_arriba || 'Unidad Educativa Particular').toUpperCase(), 11, 'bold');
+        agregarLinea((inst.nombre_abajo || '"Vicente Rocafuerte"').toUpperCase(), 13, 'bold');
+        agregarLinea('RESUMEN DE CALIFICACIONES DE MATERIA POR CURSO', 10, 'bold');
+        agregarLinea([inst.amie && 'AMIE: ' + inst.amie, inst.periodo_lectivo && 'Año lectivo: ' + inst.periodo_lectivo, 'Fecha: ' + fecha].filter(Boolean).join(' | '), 8, 'normal');
+        y = Math.max(y, 34);
+        agregarLinea('CURSO: ' + curso + '  |  MATERIA: ' + materia, 10, 'bold', ancho - 2*margen);
+        agregarLinea('REPORTE DE CONSULTA — SUPLETORIO SIMULADO, NO REGISTRADO', 8, 'bold', ancho - 2*margen, [153, 76, 0]);
+        const inicioTabla = y + 3;
+        doc.autoTable({
+          head: [['N°', 'APELLIDOS Y NOMBRES', '1ER TRIM.', '2DO TRIM.', '3ER TRIM.', 'SUPLETORIO', 'CALIF. ANUAL', 'ESTADO']],
+          body: datos, theme: 'grid', showHead: 'everyPage', rowPageBreak: 'avoid',
+          margin: { top: inicioTabla, bottom: 23, left: margen, right: margen },
+          styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.8, valign: 'middle', overflow: 'linebreak', lineWidth: 0.1, lineColor: [200, 210, 222] },
+          headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontStyle: 'bold', halign: 'center' },
+          alternateRowStyles: { fillColor: [248, 250, 252] },
+          columnStyles: {
+            0: { cellWidth: 10, halign: 'center' }, 1: { cellWidth: 94, halign: 'left' },
+            2: { cellWidth: 22, halign: 'center' }, 3: { cellWidth: 22, halign: 'center' }, 4: { cellWidth: 22, halign: 'center' },
+            5: { cellWidth: 26, halign: 'center' }, 6: { cellWidth: 35, halign: 'center', fontStyle: 'bold' },
+            7: { cellWidth: 42, halign: 'center', fontStyle: 'bold' }
+          },
+          didParseCell: function ({ section, column, cell }) {
+            if (section !== 'body' || column.index !== 7) return;
+            if (cell.raw === 'APROBADO') { cell.styles.fillColor = [220, 252, 231]; cell.styles.textColor = [22, 101, 52]; }
+            else if (cell.raw === 'SUPLETORIO') { cell.styles.fillColor = [254, 243, 199]; cell.styles.textColor = [146, 64, 14]; }
+            else if (cell.raw === 'REPROBADO') { cell.styles.fillColor = [254, 226, 226]; cell.styles.textColor = [153, 27, 27]; }
+          },
+          didDrawPage: function () {
+            if (logoIzq) { try { doc.addImage(logoIzq, 'PNG', margen, 7, 22, 22); } catch (e) {} }
+            if (logoDer) { try { doc.addImage(logoDer, 'PNG', ancho-margen-22, 7, 22, 22); } catch (e) {} }
+            lineas.forEach(l => {
+              doc.setFont('helvetica', l.estilo); doc.setFontSize(l.size); doc.setTextColor(...l.color);
+              doc.text(l.texto, centro, l.y, { align: 'center' });
+            });
+            doc.setDrawColor(203, 213, 225); doc.setLineWidth(0.2); doc.line(margen, alto-19, ancho-margen, alto-19);
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
+            doc.text('Las notas pendientes se calculan como 0. El supletorio solo simula el resultado y no modifica la base de datos.', margen, alto-14);
+          }
+        });
+        const total = doc.internal.getNumberOfPages();
+        for (let pagina = 1; pagina <= total; pagina++) {
+          doc.setPage(pagina); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(71, 85, 105);
+          doc.text('Página ' + pagina + ' de ' + total, ancho-margen, alto-7, { align: 'right' });
+        }
+        const archivo = texto => String(texto).replace(/[^a-zA-Z0-9À-ÿ_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 70);
+        doc.save('Resumen_Calificaciones_' + archivo(curso) + '_' + archivo(materia) + '.pdf');
+      } catch (err) {
+        if (vigente()) alert('Error al generar el PDF: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = htmlOriginal;
+      }
+    }
 
     async function cargarVistaResumenAnual() {
       const reqId = ++currentViewRequestId;
