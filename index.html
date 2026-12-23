@@ -254,6 +254,7 @@
               <option value="tutoria" id="optModoTutoria" class="d-none">📊 Reportes y Libretas de Tutoría</option>
               <option value="reporte_estudiante" id="optModoReporteEstudiante" class="d-none">🧑‍🎓 Reporte Total por Estudiante</option>
               <option value="certificados" id="optModoCertificados" class="d-none">📜 Certificados de Matrícula</option>
+              <option value="certificados_promocion" id="optModoCertificadosPromocion" class="d-none">📜 Certificado de Promoción</option>
               <option value="nomina">📋 Nóminas de Estudiantes</option>
               <!-- NUEVO MÓDULO DE AUDITORÍA -->
               <option value="auditoria" id="optModoAuditoria" class="d-none">🔍 Auditoría de Calificaciones</option>
@@ -1077,6 +1078,7 @@
           
           const optCert = document.getElementById('optModoCertificados');
           if (optCert) optCert.classList.remove('d-none');
+          document.getElementById('optModoCertificadosPromocion')?.classList.remove('d-none');
 
           const optAud = document.getElementById('optModoAuditoria');
           if (optAud) optAud.classList.remove('d-none');
@@ -1213,7 +1215,7 @@
     // 🛡️ BARRERA DE SEGURIDAD ESTRICTA (ANTI-INSPECCIÓN DE ELEMENTOS)
     // Evita que usuarios modifiquen el HTML para acceder a módulos prohibidos
     // ====================================================================
-    const modulosAdmin = ['revision_informes', 'reporte_estudiante', 'certificados', 'auditoria', 'intercambio', 'monitoreo'];
+    const modulosAdmin = ['revision_informes', 'reporte_estudiante', 'certificados', 'certificados_promocion', 'auditoria', 'intercambio', 'monitoreo'];
     if (!esAdmin && modulosAdmin.includes(modo)) {
         alert('⚠️ ALERTA DE SEGURIDAD: Su usuario no tiene privilegios de Administrador para acceder a este módulo. El intento ha sido bloqueado.');
         document.getElementById('selectModo').value = 'calificaciones'; 
@@ -1335,7 +1337,7 @@
         cambiarFiltro();
         return; 
     }
-    else if (modo === 'certificados') {
+    else if (modo === 'certificados' || modo === 'certificados_promocion') {
         boxCurso.classList.remove('d-none'); boxMateria.classList.add('d-none'); boxVista.classList.add('d-none'); boxParcialAsist.classList.add('d-none'); boxParcialTut.classList.add('d-none'); optAnual.classList.add('d-none');
         boxTrimestre.classList.add('d-none');
         selectCurso.innerHTML = '<option value="">Seleccione curso...</option>' + todosCursos.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
@@ -1592,9 +1594,9 @@ if (accAsist) accAsist.classList.add('d-none');
   return;
 }
 
-      if (modo === 'sabana_anual_curso') {
+      if (modo === 'sabana_anual_curso' || modo === 'certificados_promocion') {
         document.getElementById('accionesVisorHorarios')?.classList.add('d-none');
-        cargarSabanaAnualCurso();
+        cargarSabanaAnualCurso(modo);
         return;
       }
       if (modo === 'resumen_materia_curso') {
@@ -3072,17 +3074,19 @@ if (accAsist) accAsist.classList.add('d-none');
       return {letra:obtenerEscalaComportamiento(promedio).letra + (cantidad<6?'*':''), cantidad, promedio};
     }
 
-    async function cargarSabanaAnualCurso() {
+    async function cargarSabanaAnualCurso(modo='sabana_anual_curso') {
+      const esPromocion=modo==='certificados_promocion';
+      const puede=esPromocion?promocionPuedeConsultar:sabanaAnualPuedeConsultar;
       const req = ++currentViewRequestId, cursoId = document.getElementById('selectCurso').value;
       const cont = document.getElementById('contenedorTabla');
-      const vigente = () => req === currentViewRequestId && document.getElementById('selectModo').value === 'sabana_anual_curso' &&
+      const vigente = () => req === currentViewRequestId && document.getElementById('selectModo').value === modo &&
         document.getElementById('selectCurso').value === cursoId;
       const mensaje = texto => { cont.replaceChildren(); const d = document.createElement('div'); d.className='py-4 text-center text-muted'; d.textContent=texto; cont.appendChild(d); };
       document.getElementById('alertaBloqueoNotas')?.remove();
       const cursoLocal = todosCursos.find(c => String(c.id) === cursoId);
       if (!cursoId) return mensaje('Seleccione un curso.');
-      if (!sabanaAnualPuedeConsultar(cursoLocal)) return mensaje('Acceso reservado a administración y al tutor del curso.');
-      mensaje('Cargando sábana anual...');
+      if (!puede(cursoLocal)) return mensaje('No tiene permiso para consultar este módulo.');
+      mensaje(esPromocion?'Cargando certificados de promoción...':'Cargando sábana anual...');
       try {
         const sesion = await supabaseClient.auth.getSession();
         if (sesion.error) throw sesion.error;
@@ -3090,11 +3094,11 @@ if (accAsist) accAsist.classList.add('d-none');
         if (!id || id !== usuarioActualPerfil?.id) return vigente() && mensaje('Sesión no válida.');
         const [p, c] = await Promise.all([
           supabaseClient.from('perfiles').select('id,rol').eq('id',id).maybeSingle(),
-          supabaseClient.from('cursos').select('id,nombre,nombre_largo_mayuscula,tutor_id').eq('id',cursoId).maybeSingle()
+          supabaseClient.from('cursos').select(esPromocion?'id,nombre,nombre_largo_mayuscula,nombre_largo_minuscula,promueve_a,tutor_id':'id,nombre,nombre_largo_mayuscula,tutor_id').eq('id',cursoId).maybeSingle()
         ]);
         if (p.error || c.error) throw p.error || c.error;
         if (!vigente()) return;
-        if (!sabanaAnualPuedeConsultar(c.data,p.data)) return mensaje('No tiene permiso para consultar este curso.');
+        if (!puede(c.data,p.data)) return mensaje('No tiene permiso para consultar este curso.');
         const curso = c.data;
         const [estData, asigData, compData] = await Promise.all([
           resumenMateriaLeerPaginas('estudiantes','id,nombres,curso_id,modalidad,estado','curso_id',cursoId),
@@ -3143,6 +3147,7 @@ if (accAsist) accAsist.classList.add('d-none');
           return {num:i+1,nombre:e.nombres||'',modalidad:e.modalidad,estado:e.estado,materias,comportamiento:comp.letra,compCantidad:comp.cantidad,compPromedio:comp.promedio};
         });
         const materias = asigs.map(a => ({nombre:(a.es_optativa ? 'Optativa ('+(a.materias?.nombre||'Materia')+')' : a.materias?.nombre||'Materia'),esOptativa:!!a.es_optativa}));
+        if(esPromocion){renderizarCertificadosPromocion(curso,materias,datos,vigente,cont);return;}
         cont.innerHTML = '<div id="sabanaAnualCabecera" class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1">Sábana anual de calificaciones</h6><div id="sabanaCursoTitulo" class="fw-bold"></div><div class="small text-muted">Supletorios de simulación, no se guardan. * Notas pendientes (se calculan como 0). Promedio general sin optativas. Comportamiento con *: provisional, según parciales registrados.</div></div><button type="button" class="btn btn-danger btn-sm fw-bold" id="btnSabanaAnualPDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>Generar PDF</button></div><div id="sabanaAnualScroll" tabindex="0" aria-label="Tabla de calificaciones desplazable"><table id="tablaSabanaAnual" class="table table-bordered table-sm mb-0 align-middle"><thead></thead><tbody></tbody></table></div>';
         cont.scrollLeft=0;cont.scrollTop=0;
         cont.querySelector('#sabanaCursoTitulo').textContent = curso.nombre_largo_mayuscula || curso.nombre;
@@ -3176,8 +3181,163 @@ if (accAsist) accAsist.classList.add('d-none');
         });
         const btn=cont.querySelector('#btnSabanaAnualPDF');
         btn.addEventListener('click',()=>{const invalido=tabla.querySelector('input:invalid:not(:disabled)');if(invalido){invalido.focus();return alert('Corrija las notas de supletorio fuera del rango 0 a 10.');}exportarSabanaAnualCursoPDF(curso,materias,datos,vigente,btn);});
-      } catch(err) {if(vigente()) mensaje('Error al cargar la sábana anual: '+err.message);}
+      } catch(err) {if(vigente()) mensaje('Error al cargar '+(esPromocion?'certificados de promoción':'la sábana anual')+': '+err.message);}
     }
+
+    // === CERTIFICADO ANUAL DE PROMOCIÓN (solo lectura, sin supletorios simulados) ===
+    function promocionPuedeConsultar(curso, perfil=usuarioActualPerfil) {
+      return !!(curso && perfil?.id && perfil.rol==='admin');
+    }
+    function promocionSoloCualitativa(m) {
+      const n=String(m.nombre||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      return !!m.esOptativa || /\bcivica\b|animacion.*lectura|orientacion vocacional/.test(n);
+    }
+    function promocionCriterio(n) {
+      if(n==null)return 'Calificación pendiente';
+      if(n>=9)return 'Destreza o aprendizaje dominado';
+      if(n>=7)return 'Destreza o aprendizaje adquirido';
+      if(n>=5)return 'Destreza o aprendizaje en proceso de desarrollo';
+      return 'Destreza o aprendizaje iniciado';
+    }
+    function promocionCalcular(d,materias,curso) {
+      const filas=materias.map((m,i)=>{
+        const dato=d.materias[i], n=dato ? resumenMateriaResultado(dato.trimestres).anual : null;
+        const pendiente=!dato||dato.pendiente;
+        return {nombre:m.nombre,soloCual:promocionSoloCualitativa(m),nota:n,pendiente,letra:obtenerEscalaCualitativa(n)+(pendiente?'*':''),criterio:promocionCriterio(n)};
+      });
+      const principales=filas.filter(f=>!f.soloCual), otras=filas.filter(f=>f.soloCual);
+      const pendientePromedio=principales.some(f=>f.pendiente);
+      const promedio=principales.length && principales.every(f=>f.nota!=null) ? Number((principales.reduce((s,f)=>s+f.nota,0)/principales.length).toFixed(10)) : null;
+      let estado='APROBADO', motivo='';
+      if(String(d.estado||'').toUpperCase()==='RETIRADO'){estado='RETIRADO';motivo='Estudiante retirado.';}
+      else if(!principales.length || filas.some(f=>f.pendiente||f.nota==null)){estado='PENDIENTE';motivo='Hay calificaciones pendientes o no hay materias obligatorias.';}
+      else if(principales.some(f=>f.nota<4)){estado='REPROBADO';motivo='Tiene una o más materias obligatorias con nota inferior a 4.';}
+      else if(principales.some(f=>f.nota<7)){estado='SUPLETORIO';motivo='Tiene materias obligatorias pendientes de recuperación. No se usan simulaciones.';}
+      else if(d.compCantidad!==6 || d.compPromedio==null){estado='PENDIENTE';motivo='Faltan registros de comportamiento.';}
+      else if(!String(curso.promueve_a||'').trim()){estado='PENDIENTE';motivo='Configure el campo Promueve a en el curso.';}
+      return {principales,otras,promedio,pendientePromedio,estado,motivo,apto:estado==='APROBADO'};
+    }
+
+    function renderizarCertificadosPromocion(curso,materias,datos,vigente,cont) {
+      if(!vigente()||!promocionPuedeConsultar(curso))return;
+      const registros=datos.map(d=>({d,r:promocionCalcular(d,materias,curso)}));
+      const total=registros.filter(a=>a.r.apto).length;
+      cont.innerHTML='<div class="p-3 border-bottom bg-light"><div class="d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1">Certificado anual de promoción</h6><div class="fw-bold" id="promocionTitulo"></div><div class="small text-muted" id="promocionDestino"></div></div><div class="d-flex flex-wrap align-items-end gap-2"><div><label class="small fw-bold" for="fechaPromocion">Fecha de emisión</label><input id="fechaPromocion" type="date" class="form-control form-control-sm" required></div><button id="btnPromocionLote" class="btn btn-danger btn-sm fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>PDF de aprobados</button><button id="btnPromocionReportes" class="btn btn-outline-primary btn-sm fw-bold"><i class="bi bi-file-earmark-pdf me-1"></i>PDF reportes del curso</button></div></div><div class="small text-muted mt-2">Solo notas registradas. Las optativas y asignaturas cualitativas no intervienen en el promedio. En los reportes, * identifica promedios provisionales con notas pendientes calculadas como 0. El reporte muestra la situación real de cualquier estudiante; el certificado de promoción se emite únicamente para aprobados con registros completos.</div></div><div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-0"><thead class="table-light"><tr><th>No.</th><th>Apellidos y nombres</th><th>Promedio anual</th><th>Cualitativa</th><th>Comportamiento</th><th>Situación</th><th>Acciones</th></tr></thead><tbody></tbody></table></div>';
+      cont.querySelector('#promocionTitulo').textContent=curso.nombre_largo_mayuscula||curso.nombre;
+      cont.querySelector('#promocionDestino').textContent='Promueve a: '+(curso.promueve_a||'Sin configurar')+' | '+total+' de '+datos.length+' aptos para emisión';
+      const fecha=cont.querySelector('#fechaPromocion');fecha.value=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Guayaquil'});
+      const lote=cont.querySelector('#btnPromocionLote');lote.disabled=!total;
+      lote.addEventListener('click',()=>exportarCertificadosPromocion(curso,registros.filter(a=>a.r.apto),fecha,vigente,lote,false));
+      const btnReportes=cont.querySelector('#btnPromocionReportes');
+      btnReportes.addEventListener('click',()=>exportarCertificadosPromocion(curso,registros,fecha,vigente,btnReportes,true));
+      const tbody=cont.querySelector('tbody');
+      registros.forEach(({d,r})=>{
+        const tr=tbody.insertRow();const td=t=>{const el=tr.insertCell();el.textContent=t;return el;};
+        td(d.num);const nombre=td(d.nombre);nombre.insertAdjacentHTML('beforeend',badgeDistancia(d.modalidad)+badgeEstado(d.estado));
+        td(sabanaAnualNota(r.promedio)+(r.pendientePromedio?'*':''));td(obtenerEscalaCualitativa(r.promedio)+(r.pendientePromedio?'*':''));td(d.comportamiento);
+        const situ=td(r.estado);situ.title=r.motivo;situ.className='fw-bold '+(r.apto?'text-success':r.estado==='REPROBADO'||r.estado==='RETIRADO'?'text-danger':'text-warning');
+        const act=td('');act.className='text-nowrap';
+        const vista=document.createElement('button');vista.type='button';vista.className='btn btn-sm btn-outline-secondary me-1';vista.textContent='Reporte PDF';
+        vista.addEventListener('click',()=>exportarCertificadosPromocion(curso,[{d,r}],fecha,vigente,vista,true));act.appendChild(vista);
+        const btn=document.createElement('button');btn.type='button';btn.className='btn btn-sm btn-danger';btn.textContent='Certificado';btn.disabled=!r.apto;btn.title=r.motivo;
+        btn.addEventListener('click',()=>exportarCertificadosPromocion(curso,[{d,r}],fecha,vigente,btn,false));act.appendChild(btn);
+      });
+    }
+
+    // Una página A4 por estudiante; todas las filas se miden antes de dibujarlas.
+    function construirPaginaPromocion(doc,curso,d,r,fecha,inst,rector,logos,reporte) {
+      const W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight(), x=16, ancho=W-2*x;
+      const azul=[164,194,244],verde=[182,215,168], blanco=[255,255,255];
+      const cols=[ancho*.35,ancho*.12,ancho*.12,ancho*.41];
+      let y=14;
+      function fuente(size,bold=false){doc.setFont('times',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(0,0,0);}
+      function texto(t,size,bold=false,centrado=false,max=ancho){
+        fuente(size,bold);const lineas=doc.splitTextToSize(String(t||''),max);
+        doc.text(lineas,centrado?W/2:x,y,{align:centrado?'center':'left',lineHeightFactor:1.15});
+        y+=lineas.length*size*.352778*1.15+1.1;
+      }
+      if(logos[0])try{doc.addImage(logos[0],'PNG',x,13,19,19);}catch(e){}
+      if(logos[1])try{doc.addImage(logos[1],'PNG',W-x-19,13,19,19);}catch(e){}
+      texto([inst.nombre_arriba||'Unidad Educativa Particular',inst.nombre_abajo||'"VICENTE ROCAFUERTE"'].join(' '),12,true,true,ancho-44);
+      if(inst.amie)texto('CÓDIGO AMIE: '+inst.amie,8,true,true,ancho-44);
+      if(inst.correo_institucional||inst.correo)texto(inst.correo_institucional||inst.correo,8,false,true,ancho-44);
+      texto(inst.direccion_1||'Pichincha - Manabí - Ecuador',8,false,true,ancho-44);
+      y=Math.max(37,y+2);
+      texto(reporte?'REPORTE ANUAL DE CALIFICACIONES':'CERTIFICADO ANUAL DE PROMOCIÓN',14,true,true);
+      texto(inst.periodo_lectivo||'Período lectivo no configurado',11,true,true);
+      if(reporte)texto('REPORTE INFORMATIVO - NO ACREDITA PROMOCIÓN',9,true,true);
+      texto(reporte?'Consulta de las calificaciones anuales registradas para el/la estudiante:':'La institución educativa certifica que el/la estudiante:',10.5);
+      texto(String(d.nombre||'').toUpperCase()+(r.estado==='RETIRADO'?' - RETIRADO/A':''),13,true,true);
+      texto('Del '+(curso.nombre_largo_minuscula||curso.nombre_largo_mayuscula||curso.nombre)+', obtuvo las siguientes calificaciones en el presente período lectivo.',10.5);
+      y+=2;
+      const filas=[{c:[{t:'PROMEDIO ANUAL',w:ancho,b:true,f:azul}]},{c:['Asignatura','Cuantitativa','Cualitativa','Criterio'].map((t,i)=>({t,w:cols[i],b:true,f:azul}))}];
+      r.principales.forEach(f=>filas.push({c:[{t:f.nombre,w:cols[0],b:true,left:true},{t:sabanaAnualNota(f.nota)+(f.pendiente?'*':''),w:cols[1]},{t:f.letra,w:cols[2]},{t:f.criterio,w:cols[3]}]}));
+      filas.push({c:[{t:'PROMEDIO',w:cols[0],b:true,f:azul},{t:sabanaAnualNota(r.promedio)+(r.pendientePromedio?'*':''),w:cols[1],b:true,f:verde},{t:obtenerEscalaCualitativa(r.promedio)+(r.pendientePromedio?'*':''),w:cols[2],b:true,f:verde},{t:promocionCriterio(r.promedio),w:cols[3],b:true,f:verde}]});
+      r.otras.forEach(f=>filas.push({c:[{t:f.nombre,w:cols[0],b:true,left:true},{t:f.letra,w:cols[1]+cols[2]},{t:f.criterio,w:cols[3]}]}));
+      const comp=d.compPromedio==null?null:obtenerEscalaComportamiento(d.compPromedio);
+      filas.push({gap:3,c:[{t:'COMPORTAMIENTO',w:cols[0],b:true,f:azul},{t:d.comportamiento,w:cols[1],b:true},{t:sabanaAnualNota(d.compPromedio),w:cols[2],b:true,f:verde},{t:comp?comp.desc:'Sin registros de comportamiento',w:cols[3]}]});
+      const notaPendiente=r.principales.concat(r.otras).some(f=>f.pendiente)?' * Calificaciones provisionales: notas pendientes calculadas como 0.':'';
+      const notaComp=d.compCantidad>0&&d.compCantidad<6?' Comportamiento provisional: '+d.compCantidad+' de 6 parciales.':'';
+      const conclusion=reporte?'Situación: '+r.estado+'. '+(r.motivo||'Calificaciones anuales registradas.')+notaPendiente+notaComp:'Por lo tanto, es promovido/a al '+String(curso.promueve_a).trim().replace(/\.$/,'')+'. Para constancia, suscribe el Rector del plantel que certifica.';
+      const fechaTexto=(inst.canton||'Pichincha')+', '+formatearFechaTexto(fecha);
+      const limite=H-52;
+      function medir(size,pad) {
+        const lh=size*.352778*1.12;
+        let alto=0;
+        const medidas=filas.map(row=>{
+          const c=row.c.map(cell=>{fuente(size,!!cell.b);return {...cell,ls:doc.splitTextToSize(String(cell.t??''),cell.w-2.4)};});
+          const h=Math.max(size*.352778+2*pad,Math.max(...c.map(a=>a.ls.length))*lh+2*pad);
+          alto+=h+(row.gap||0);return {c,h,gap:row.gap||0};
+        });
+        fuente(10.5);const post=doc.splitTextToSize(conclusion,ancho).length*4.3+12;
+        return {size,lh,medidas,alto,post,pad};
+      }
+      let plan=null;
+      for(const [size,pad] of [[10,1.45],[9.5,1.25],[9,1.05],[8.5,.85],[8,.65]]){const p=medir(size,pad);if(y+p.alto+p.post<=limite){plan=p;break;}}
+      if(!plan)throw new Error('Las materias exceden el espacio de una página A4 legible para '+d.nombre+'.');
+      for(const row of plan.medidas){
+        y+=row.gap;let px=x;
+        row.c.forEach(c=>{
+          doc.setDrawColor(0);doc.setLineWidth(.22);doc.setFillColor(...(c.f||blanco));doc.rect(px,y,c.w,row.h,'FD');
+          fuente(plan.size,!!c.b);const yy=y+(row.h-c.ls.length*plan.lh)/2+plan.size*.352778*.82;
+          doc.text(c.ls,c.left?px+1.2:px+c.w/2,yy,{align:c.left?'left':'center',lineHeightFactor:1.12});px+=c.w;
+        });y+=row.h;
+      }
+      y+=6;texto(conclusion,10.5);y+=2;texto(fechaTexto,10.5);
+      if(!reporte){
+        doc.setDrawColor(0);doc.setLineWidth(.25);doc.line(35,H-28,115,H-28);
+        fuente(10,true);const lineas=doc.splitTextToSize(rector,80);doc.text(lineas,75,H-24,{align:'center'});
+        doc.text('RECTOR',75,H-24+lineas.length*4.2,{align:'center'});
+      }else{fuente(10,true);doc.text('REPORTE INFORMATIVO',W/2,H-20,{align:'center'});}
+    }
+
+    async function exportarCertificadosPromocion(curso,registros,fecha,vigente,btn,reporte) {
+      if(!vigente()||!promocionPuedeConsultar(curso)||!registros.length)return;
+      if(!fecha.value||!fecha.validity.valid){fecha.reportValidity();return;}
+      if(!reporte&&registros.some(a=>!a.r.apto))return alert('Solo se pueden certificar estudiantes aptos para promoción.');
+      const fechaIso=fecha.value, html=btn.innerHTML;btn.disabled=true;btn.textContent='Generando...';
+      try{
+        // Comprobar nuevamente el rol desde la sesión real antes de emitir.
+        const s=await supabaseClient.auth.getSession(), id=s.data?.session?.user?.id;
+        if(s.error||!id||id!==usuarioActualPerfil?.id)throw new Error('Sesión no válida.');
+        const p=await supabaseClient.from('perfiles').select('id,rol').eq('id',id).maybeSingle();
+        if(p.error||!promocionPuedeConsultar(curso,p.data))throw new Error('No tiene permisos para emitir certificados.');
+        const inst=infoInstitucion||{};
+        const logo=url=>new Promise(resolve=>{const t=setTimeout(()=>resolve(null),4000);Promise.resolve().then(()=>obtenerBase64DesdeUrl(url)).then(v=>{clearTimeout(t);resolve(v);},()=>{clearTimeout(t);resolve(null);});});
+        const logos=await Promise.all([logo(inst.logo_izquierdo||inst.logo_institucion),logo(inst.logo_derecho||inst.escudo_nacional)]);
+        let rector=inst.rector_nombre||'';
+        if(inst.rector_id){const q=await supabaseClient.from('perfiles').select('titulo,nombres,apellidos').eq('id',inst.rector_id).maybeSingle();if(q.data?.nombres)rector=[q.data.titulo,q.data.nombres,q.data.apellidos].filter(Boolean).join(' ');}
+        if(!reporte&&(!rector||!inst.periodo_lectivo))throw new Error('Configure el Rector y el período lectivo en los datos institucionales.');
+        if(!vigente()||!promocionPuedeConsultar(curso))return;
+        const {jsPDF}=window.jspdf||{};if(!jsPDF)throw new Error('No se pudo cargar jsPDF.');
+        const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
+        registros.forEach(({d,r},i)=>{if(i)doc.addPage('a4','portrait');construirPaginaPromocion(doc,curso,d,r,fechaIso,inst,rector,logos,reporte);});
+        const nombre=registros.length===1?registros[0].d.nombre:curso.nombre;
+        doc.save((reporte?'Reporte_Anual_':'Certificado_Promocion_')+String(nombre).replace(/[^\p{L}\p{N}_-]+/gu,'_')+'.pdf');
+      }catch(e){if(vigente())alert('Error al generar certificado: '+e.message);}
+      finally{if(vigente()){btn.innerHTML=html;btn.disabled=false;}}
+    }
+
 
     // Distribuir asignaturas por bloques completos para imprimir en A4 horizontal.
     function sabanaAnualBloques(n, maxNormal=6, maxFinal=6) {
