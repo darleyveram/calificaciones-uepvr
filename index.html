@@ -3180,8 +3180,21 @@ if (accAsist) accAsist.classList.add('d-none');
     }
 
     // Distribuir asignaturas por bloques completos para imprimir en A4 horizontal.
-    function sabanaAnualBloques(n) {
-      const bloques=[];for(let i=0;i<n;i+=6)bloques.push({inicio:i,fin:Math.min(i+6,n),final:i+6>=n});return bloques;
+    function sabanaAnualBloques(n, maxNormal=6, maxFinal=6) {
+      if(n<=0)return [];
+      if(n<=maxFinal)return [{inicio:0,fin:n,final:true}];
+      // Minimizar páginas, distribuir materias completas y reservar al menos tres
+      // para el último bloque (que incluye promedio, cualitativa y comportamiento).
+      const cantidad=1+Math.ceil((n-maxFinal)/maxNormal);
+      const final=Math.max(Math.min(3,n),n-(cantidad-1)*maxNormal,Math.min(maxFinal,Math.floor(n/cantidad)));
+      const bloques=[];let inicio=0,restantes=n-final;
+      for(let i=0;i<cantidad-1;i++){
+        const tam=Math.ceil(restantes/(cantidad-1-i));
+        bloques.push({inicio,fin:inicio+tam,final:false});
+        inicio+=tam;restantes-=tam;
+      }
+      bloques.push({inicio,fin:n,final:true});
+      return bloques;
     }
 
     async function exportarSabanaAnualCursoPDF(curso,materias,datos,vigente,btn) {
@@ -3234,33 +3247,78 @@ if (accAsist) accAsist.classList.add('d-none');
           const baseY=y+(h+largo)/2;
           doc.text(etiqueta,baseX,baseY,{angle:90,align:'left',baseline:'alphabetic'});
         }
-        let paginas=0;
-        const bloques=sabanaAnualBloques(materias.length);
-        for(let bi=0;bi<bloques.length;bi++){
-          const b=bloques[bi], grupo=materias.slice(b.inicio,b.fin);
-          const nCols=grupo.length*6+(b.final?3:0), wNum=6,wNombre=56,w=(ancho-2*margen-wNum-wNombre)/nCols;
-          // Reservar altura real según el título de asignatura más largo del bloque.
+        // Medición previa: nombres completos, columnas con ancho mínimo legible,
+        // y bloques de materias completos. La última hoja reserva tres columnas de resumen.
+        const nombreFila=d=>d.nombre+(d.modalidad==='DISTANCIA'?' (D)':'')+(d.estado==='RETIRADO'?' (R)':'');
+        const wNum=6, mm=25.4/72, minimoCol=5.6;
+        doc.setFont('times','normal');doc.setFontSize(6.5);
+        const maxNombre=Math.max(...filas.map(d=>doc.getTextWidth(nombreFila(d))));
+        const wNombre=Math.min(90,Math.max(56,maxNombre+2));
+        const anchoNotas=ancho-2*margen-wNum-wNombre;
+        const maxNormal=Math.max(3,Math.min(6,Math.floor(anchoNotas/(6*minimoCol))));
+        const maxFinal=Math.max(3,Math.min(6,Math.floor((anchoNotas/minimoCol-3)/6)));
+        const bloques=sabanaAnualBloques(materias.length,maxNormal,maxFinal);
+        const planos=bloques.map(b=>{
+          const grupo=materias.slice(b.inicio,b.fin), nCols=grupo.length*6+(b.final?3:0), w=anchoNotas/nCols;
           doc.setFont('times','bold');doc.setFontSize(7);
           const maxLineas=Math.max(1,...grupo.map(m=>doc.splitTextToSize(m.nombre,Math.max(1,6*w-1)).length));
-          const encabezadoAlto=Math.max(8,maxLineas*(7*25.4/72*1.08)+2.5);
-          const subAlto=28;
-          // El membrete también se mide para que el curso no invada la tabla.
-          const cab=[inst.nombre_arriba||'Unidad Educativa Particular',inst.nombre_abajo||'"VICENTE ROCAFUERTE"',inst.amie?'CÓDIGO AMIE: '+inst.amie:'',inst.correo_institucional||'',inst.periodo_lectivo?'Año lectivo: '+inst.periodo_lectivo:'',inst.direccion_1||'Pichincha - Manabí - Ecuador','CUADRO DE CALIFICACIONES ANUALES',cursoNombre].filter(Boolean);
-          const lineasCab=[];let siguienteY=7;
-          cab.forEach((linea,i)=>{
-            const size=i===0||i===1?9:8;
-            doc.setFont('times','bold');doc.setFontSize(size);
-            doc.splitTextToSize(String(linea),ancho-100).forEach(t=>{
-              lineasCab.push({t,size,y:siguienteY});siguienteY+=Math.max(4.3,size*25.4/72*1.2);
-            });
+          return {b,grupo,w,encabezadoAlto:Math.max(7,maxLineas*(7*mm*1.08)+1.8)};
+        });
+        // Misma altura de encabezado y mismos estudiantes por página en todos los bloques.
+        const encabezadoAlto=Math.max(...planos.map(p=>p.encabezadoAlto)), subAlto=24;
+        const cab=[inst.nombre_arriba||'Unidad Educativa Particular',inst.nombre_abajo||'"VICENTE ROCAFUERTE"',inst.amie?'CÓDIGO AMIE: '+inst.amie:'',inst.correo_institucional||'',inst.periodo_lectivo?'Año lectivo: '+inst.periodo_lectivo:'',inst.direccion_1||'Pichincha - Manabí - Ecuador','CUADRO DE CALIFICACIONES ANUALES',cursoNombre].filter(Boolean);
+        const lineasCab=[];let siguienteY=6;
+        cab.forEach((linea,i)=>{
+          const size=i===0||i===1?8.5:7.5;
+          doc.setFont('times','bold');doc.setFontSize(size);
+          doc.splitTextToSize(String(linea),ancho-100).forEach(t=>{
+            lineasCab.push({t,size,y:siguienteY});siguienteY+=Math.max(3.3,size*mm*1.14);
           });
-          const yTabla=Math.max(44,siguienteY+3), inicioFilas=yTabla+encabezadoAlto+subAlto;
-          const limite=alto-34;
+        });
+        const yTabla=Math.max(34,siguienteY+2.5), inicioFilas=yTabla+encabezadoAlto+subAlto;
+        const limite=alto-27, alturaDisponible=limite-inicioFilas;
+        // Intentar mantener toda la nómina en una hoja: reducir padding antes que letra.
+        // Solo si no cabe a un mínimo legible se reparte verticalmente, sin cortar filas.
+        function medirFilas(size,padding,minAltura){
+          doc.setFont('times','normal');doc.setFontSize(size);
+          const medidas=filas.map(d=>{
+            const lineas=doc.splitTextToSize(nombreFila(d),wNombre-1).length;
+            return Math.max(minAltura,lineas*size*mm*1.10+padding);
+          });
+          return {size,medidas,total:medidas.reduce((a,b)=>a+b,0)};
+        }
+        let planFilas=medirFilas(6.5,1.6,4.3);
+        if(planFilas.total>alturaDisponible){
+          for(const size of [6.5,6.25,6,5.75,5.5]){
+            planFilas=medirFilas(size,0.65,2.75);
+            if(planFilas.total<=alturaDisponible)break;
+          }
+        }
+        const rangos=[];
+        if(planFilas.total<=alturaDisponible){rangos.push({inicio:0,fin:filas.length});}
+        else{
+          // Equilibrar las páginas verticales en vez de dejar una página de pocos estudiantes.
+          const minimoPaginas=Math.ceil(planFilas.total/alturaDisponible);
           let desde=0;
-          while(desde<filas.length){
+          for(let i=0;desde<filas.length;i++){
+            const restantes=planFilas.medidas.slice(desde).reduce((a,b)=>a+b,0);
+            const paginasPendientes=Math.max(1,minimoPaginas-i);
+            const objetivo=Math.min(alturaDisponible,restantes/paginasPendientes);
+            let fin=desde,altoGrupo=0;
+            while(fin<filas.length && (fin===desde || altoGrupo+planFilas.medidas[fin]<=alturaDisponible)){
+              if(fin>desde && paginasPendientes>1 && Math.abs(altoGrupo-objetivo)<Math.abs(altoGrupo+planFilas.medidas[fin]-objetivo))break;
+              altoGrupo+=planFilas.medidas[fin++];
+            }
+            rangos.push({inicio:desde,fin});desde=fin;
+          }
+        }
+        let paginas=0;
+        for(const {b,grupo,w} of planos){
+          for(const rango of rangos){
+            let desde=rango.inicio;
             if(paginas++)doc.addPage('a4','landscape');
-            if(logoIzq)try{doc.addImage(logoIzq,'PNG',margen+21,9,19,19);}catch(e){}
-            if(logoDer)try{doc.addImage(logoDer,'PNG',ancho-margen-40,9,19,19);}catch(e){}
+            if(logoIzq)try{doc.addImage(logoIzq,'PNG',margen+21,7,17,17);}catch(e){}
+            if(logoDer)try{doc.addImage(logoDer,'PNG',ancho-margen-38,7,17,17);}catch(e){}
             lineasCab.forEach(({t,size,y})=>{doc.setFont('times','bold');doc.setFontSize(size);doc.setTextColor(0,0,0);doc.text(t,ancho/2,y,{align:'center'});});
             let x=margen;
             rect(x,yTabla,wNum,encabezadoAlto+subAlto,azul);texto('No.',x,yTabla,wNum,encabezadoAlto+subAlto,{bold:true});x+=wNum;
@@ -3271,24 +3329,22 @@ if (accAsist) accAsist.classList.add('d-none');
             });
             if(b.final)['Promedio','Cualitativa','Comportamiento'].forEach(e=>{rect(x,yTabla,w,encabezadoAlto+subAlto,azul);vertical(e,x,yTabla,w,encabezadoAlto+subAlto);x+=w;});
             let y=inicioFilas;
-            while(desde<filas.length){
-              const d=filas[desde], nombre=d.nombre+(d.modalidad==='DISTANCIA'?' (D)':'')+(d.estado==='RETIRADO'?' (R)':'');
-              doc.setFont('times','normal');doc.setFontSize(6.5);
-              const rh=Math.max(4.3,doc.splitTextToSize(nombre,wNombre-1).length*2.5+1.1);
-              if(y+rh>limite && y>inicioFilas)break;
+            while(desde<rango.fin){
+              const d=filas[desde], nombre=nombreFila(d);
+              const rh=planFilas.medidas[desde], size=planFilas.size;
               x=margen;
-              rect(x,y,wNum,rh);texto(d.num,x,y,wNum,rh);x+=wNum;
-              rect(x,y,wNombre,rh);texto(nombre,x,y,wNombre,rh,{left:true});x+=wNombre;
+              rect(x,y,wNum,rh);texto(d.num,x,y,wNum,rh,{size});x+=wNum;
+              rect(x,y,wNombre,rh);texto(nombre,x,y,wNombre,rh,{left:true,size});x+=wNombre;
               d.materias.slice(b.inicio,b.fin).forEach(m=>{
                 const r=resumenMateriaResultado(m.trimestres,m.supletorio);
                 // Limitar decimales solo en impresión; no alterar el cálculo utilizado.
                 const fmt=n=>{const t=sabanaAnualNota(n);return t.length>6?(Math.floor(n*1000)/1000).toFixed(3).replace('.',','):t;};
                 const valores=[...m.trimestres.map(fmt),m.supletorio==null?'':fmt(m.supletorio),fmt(r.anual)+(m.pendiente?'*':''),obtenerEscalaCualitativa(r.anual)];
-                valores.forEach((v,j)=>{rect(x,y,w,rh,j===4?sabanaAnualColor(r.anual):j===5?amarillo:null);texto(v,x,y,w,rh,{size:6.1,bold:j===4,single:true});x+=w;});
+                valores.forEach((v,j)=>{rect(x,y,w,rh,j===4?sabanaAnualColor(r.anual):j===5?amarillo:null);texto(v,x,y,w,rh,{size:Math.min(6.1,size),bold:j===4,single:true});x+=w;});
               });
               if(b.final){
                 const n=sabanaAnualPromedio(d.materias);
-                [sabanaAnualNota(n),obtenerEscalaCualitativa(n),d.comportamiento].forEach((v,j)=>{rect(x,y,w,rh,[sabanaAnualColor(n,true),amarillo,compColor][j]);texto(v,x,y,w,rh,{size:6.2,bold:j===0,single:true});x+=w;});
+                [sabanaAnualNota(n),obtenerEscalaCualitativa(n),d.comportamiento].forEach((v,j)=>{rect(x,y,w,rh,[sabanaAnualColor(n,true),amarillo,compColor][j]);texto(v,x,y,w,rh,{size:Math.min(6.2,size),bold:j===0,single:true});x+=w;});
               }
               y+=rh;desde++;
             }
