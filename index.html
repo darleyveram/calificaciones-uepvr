@@ -205,6 +205,7 @@
             <label class="form-label mb-1 fw-bold small">Módulo Activo:</label>
             <select id="selectModo" class="form-select form-select-sm fw-bold border-primary text-primary" onchange="alCambiarModo()">
               <option value="calificaciones">📘 Calificaciones Académicas</option>
+              <option value="resumen_materia_curso">📊 Resumen de calificaciones de materia por curso</option>
               <option value="informe_parcial" id="optModoInformeParcial" class="text-primary fw-bold">📝 Informe de Aprendizaje Parcial</option>
               <option value="revision_informes" id="optModoRevisionInformes" class="d-none fw-bold" style="color: #6f42c1;">📝 Revisión de Informes (Admin)</option>
               <option value="asistencia" id="optModoAsistencia" class="d-none">📅 Control Diario de Asistencia</option>
@@ -1219,7 +1220,18 @@
     if(boxVisorCurso) boxVisorCurso.classList.add('d-none');
     if(accVisorHorarios) accVisorHorarios.classList.add('d-none');
 
-    if (modo === 'tutoria') {
+    if (modo === 'resumen_materia_curso') {
+        boxCurso.classList.remove('d-none'); boxMateria.classList.remove('d-none');
+        boxVista.classList.add('d-none'); boxParcialAsist.classList.add('d-none');
+        boxParcialTut.classList.add('d-none'); boxTrimestre.classList.add('d-none'); optAnual.classList.add('d-none');
+        const cursosMap = new Map();
+        todasAsignaciones.forEach(a => {
+            if (a.cursos && resumenMateriaPuedeConsultar(a, a.curso_id)) cursosMap.set(String(a.curso_id), a.cursos.nombre);
+        });
+        selectCurso.replaceChildren(new Option('Seleccione curso...', ''));
+        cursosMap.forEach((nombre, id) => selectCurso.add(new Option(nombre, id)));
+    }
+    else if (modo === 'tutoria') {
         boxCurso.classList.remove('d-none'); boxMateria.classList.add('d-none'); boxVista.classList.add('d-none'); boxParcialAsist.classList.add('d-none'); boxParcialTut.classList.remove('d-none'); optAnual.classList.add('d-none');
         boxTrimestre.classList.remove('d-none'); 
         if (document.getElementById('selectTrimestre').value === 'anual') document.getElementById('selectTrimestre').value = '1';
@@ -1392,7 +1404,7 @@
       const cursoId = document.getElementById('selectCurso').value;
       const selectMateria = document.getElementById('selectMateria');
       
-      if (modo === 'calificaciones' || modo === 'informe_parcial' || modo === 'mejores_estudiantes') {
+      if (modo === 'calificaciones' || modo === 'informe_parcial' || modo === 'mejores_estudiantes' || modo === 'resumen_materia_curso') {
         if (!cursoId) { 
             selectMateria.innerHTML = '<option value="">Seleccione materia...</option>'; 
             selectMateria.disabled = true; 
@@ -1412,7 +1424,16 @@
             }
         }
 
-        const materiasDelCurso = todasAsignaciones.filter(a => String(a.curso_id) === String(cursoId));
+        const materiasDelCurso = todasAsignaciones.filter(a => String(a.curso_id) === String(cursoId) &&
+          (modo !== 'resumen_materia_curso' || resumenMateriaPuedeConsultar(a, cursoId)));
+        if (modo === 'resumen_materia_curso') {
+            selectMateria.replaceChildren();
+            materiasDelCurso.forEach(a => selectMateria.add(new Option((a.materias?.nombre || 'Materia') + (a.es_optativa ? ' (Optativa)' : ''), String(a.id))));
+            if (!materiasDelCurso.length) selectMateria.add(new Option('Sin materias asignadas', ''));
+            selectMateria.disabled = !materiasDelCurso.length;
+            cambiarFiltro();
+            return;
+        }
         htmlOptions += materiasDelCurso.map(a => `<option value="${a.id}">${a.materias.nombre} ${a.es_optativa ? '(Optativa)' : ''}</option>`).join('');
 
         selectMateria.innerHTML = htmlOptions || '<option value="">Sin materias asignadas</option>';
@@ -1524,6 +1545,12 @@ if (accAsist) accAsist.classList.add('d-none');
   else cargarVistaConsultaFaltas();
   return;
 }
+
+      if (modo === 'resumen_materia_curso') {
+        document.getElementById('accionesVisorHorarios')?.classList.add('d-none');
+        cargarResumenMateriaCurso();
+        return;
+      }
 
       if (modo === 'mejores_estudiantes') {
         if (!cursoId || !asigId || !trimestreVal || (trimestreVal !== 'anual' && !vistaVal)) { 
@@ -2596,6 +2623,188 @@ if (accAsist) accAsist.classList.add('d-none');
       if (celdaTotal) { celdaTotal.innerText = total.toFixed(2); celdaTotal.className = `total-trimestre fw-bold ${obtenerClaseColor(total, true)}`; }
     }
 
+    // === RESUMEN DE CALIFICACIONES DE MATERIA POR CURSO (SOLO CONSULTA) ===
+    function resumenMateriaPuedeConsultar(asig, cursoId, perfil = usuarioActualPerfil) {
+      if (!perfil?.id || !asig || String(asig.curso_id) !== String(cursoId)) return false;
+      if (perfil.rol === 'admin') return true;
+      return perfil.rol === 'docente' && [asig.docente_id, asig.docente_id_2, asig.docente_id_3]
+        .some(id => id != null && String(id) === String(perfil.id));
+    }
+
+    function resumenMateriaResultado(trimestres, supletorio = null) {
+      // El promedio aritmético mantiene la precisión de la fórmula original.
+      // Se elimina únicamente el ruido de la aritmética de punto flotante.
+      const promedio = Number((trimestres.reduce((s, n) => s + n, 0) / 3).toFixed(10));
+      const habilitado = promedio >= 4 && promedio < 7;
+      const nota = supletorio === null || supletorio === '' ? null : Number(supletorio);
+      const anual = habilitado && nota !== null && Number.isFinite(nota) && nota >= 7 && nota <= 10 ? 7 : promedio;
+      return { promedio, anual, habilitado, estado: anual >= 7 ? 'APROBADO' : anual >= 4 ? 'SUPLETORIO' : 'REPROBADO' };
+    }
+
+    function resumenMateriaFormato(nota) {
+      // Evita mostrar 7.00 o 4.00 cuando el valor real no alcanza ese umbral.
+      const texto = nota.toFixed(2);
+      if ((nota < 7 && Number(texto) >= 7) || (nota < 4 && Number(texto) >= 4)) {
+        return String(nota);
+      }
+      return texto;
+    }
+
+    async function resumenMateriaLeerPaginas(tabla, campos, columna, valor) {
+      const filas = [];
+      for (let desde = 0;;) {
+        const { data, error } = await supabaseClient.from(tabla).select(campos)
+          .eq(columna, valor).order('id').range(desde, desde + 499);
+        if (error) throw error;
+        if (!data?.length) break;
+        filas.push(...data);
+        desde += data.length;
+      }
+      return filas;
+    }
+
+    async function cargarResumenMateriaCurso() {
+      const reqId = ++currentViewRequestId;
+      const cont = document.getElementById('contenedorTabla');
+      const cursoId = document.getElementById('selectCurso').value;
+      const asigId = document.getElementById('selectMateria').value;
+      const vigente = () => reqId === currentViewRequestId &&
+        document.getElementById('selectModo').value === 'resumen_materia_curso' &&
+        document.getElementById('selectCurso').value === cursoId &&
+        document.getElementById('selectMateria').value === asigId;
+      const mensaje = texto => {
+        cont.replaceChildren();
+        const div = document.createElement('div');
+        div.className = 'py-4 text-center text-muted';
+        div.textContent = texto;
+        cont.appendChild(div);
+      };
+      document.getElementById('alertaBloqueoNotas')?.remove();
+      if (!cursoId || !asigId) { mensaje('Seleccione un curso y una materia.'); return; }
+      const asig = todasAsignaciones.find(a => String(a.id) === asigId);
+      if (!resumenMateriaPuedeConsultar(asig, cursoId)) {
+        mensaje('No tiene autorización para consultar esta materia.'); return;
+      }
+      cont.innerHTML = '<div class="py-4 text-center"><span class="spinner-border text-primary me-2"></span>Cargando resumen de calificaciones...</div>';
+      try {
+        // Verificar nuevamente la identidad y la asignación antes de consultar notas.
+        const { data: sesion, error: errSesion } = await supabaseClient.auth.getSession();
+        if (errSesion) throw errSesion;
+        if (!sesion?.session || sesion.session.user.id !== usuarioActualPerfil?.id) {
+          if (vigente()) mensaje('Sesión no válida. Inicie sesión nuevamente.');
+          return;
+        }
+        const { data: perfil, error: errPerfil } = await supabaseClient.from('perfiles')
+          .select('id,rol').eq('id', sesion.session.user.id).maybeSingle();
+        if (errPerfil) throw errPerfil;
+        if (!vigente()) return;
+        if (!resumenMateriaPuedeConsultar(asig, cursoId, perfil)) {
+          mensaje('No tiene autorización para consultar esta materia.'); return;
+        }
+        let consulta = supabaseClient.from('curso_materia_docente')
+          .select('id,curso_id,docente_id,docente_id_2,docente_id_3')
+          .eq('id', asigId).eq('curso_id', cursoId);
+        if (perfil.rol !== 'admin') {
+          consulta = consulta.or(`docente_id.eq.${perfil.id},docente_id_2.eq.${perfil.id},docente_id_3.eq.${perfil.id}`);
+        }
+        const { data: asignacion, error: errAsig } = await consulta.maybeSingle();
+        if (errAsig) throw errAsig;
+        if (!vigente()) return;
+        if (!resumenMateriaPuedeConsultar(asignacion, cursoId, perfil)) {
+          mensaje('No tiene autorización para consultar esta materia.'); return;
+        }
+        const [estData, parciales, examenes] = await Promise.all([
+          resumenMateriaLeerPaginas('estudiantes', 'id,nombres,curso_id,modalidad,estado', 'curso_id', cursoId),
+          resumenMateriaLeerPaginas('notas_parcial_actividades', 'id,estudiante_id,trimestre,parcial,nota_parcial', 'asignacion_id', asigId),
+          resumenMateriaLeerPaginas('notas_trimestre', 'id,estudiante_id,trimestre,examen', 'asignacion_id', asigId)
+        ]);
+        if (!vigente()) return;
+        const alumnos = procesarEstudiantesModalidad(estData)
+          .sort((a,b) => String(a.nombres || '').localeCompare(String(b.nombres || ''), 'es'));
+        if (!alumnos.length) { mensaje('No hay estudiantes para los filtros seleccionados.'); return; }
+        const p = new Map(), ex = new Map();
+        parciales.forEach(n => p.set(`${n.estudiante_id}:${n.trimestre}:${n.parcial}`, n.nota_parcial));
+        examenes.forEach(n => ex.set(`${n.estudiante_id}:${n.trimestre}`, n.examen));
+        const valor = n => n == null || n === '' || !Number.isFinite(Number(n)) ? 0 : Number(n);
+        cont.innerHTML = `
+          <div class="p-3 bg-light border-bottom">
+            <h6 class="fw-bold text-primary mb-1"><i class="bi bi-table me-2"></i>Resumen de calificaciones de materia por curso</h6>
+            <div id="tituloResumenMateria" class="fw-bold"></div>
+            <div class="small text-muted mt-1"><i class="bi bi-lock me-1"></i> Solo lectura. El supletorio es una simulación temporal; no modifica ni guarda calificaciones. Las notas aún no registradas se calculan como 0, igual que en el resumen anual existente.</div>
+          </div>
+          <table class="table table-bordered table-sm mb-0 align-middle" id="tablaResumenMateriaCurso" style="min-width: 850px">
+            <thead class="table-dark"><tr>
+              <th class="sticky-col-num">No.</th>
+              <th class="sticky-col-nombre text-center">Apellidos y nombres</th>
+              <th>1er trimestre</th><th>2do trimestre</th><th>3er trimestre</th>
+              <th style="min-width:105px">Supletorio</th><th>Calificación anual</th><th>Estado</th>
+            </tr></thead><tbody></tbody>
+          </table>`;
+        cont.querySelector('#tituloResumenMateria').textContent =
+          `${asig.cursos?.nombre || ''} — ${asig.materias?.nombre || ''}`;
+        const tbody = cont.querySelector('tbody');
+        alumnos.forEach((est, idx) => {
+          let faltan = false;
+          const trimestres = [1,2,3].map(t => {
+            const p1 = p.get(`${est.id}:${t}:1`), p2 = p.get(`${est.id}:${t}:2`), examen = ex.get(`${est.id}:${t}`);
+            if ([p1,p2,examen].some(n => n == null || n === '')) faltan = true;
+            return Number((valor(p1)*0.35 + valor(p2)*0.35 + valor(examen)*0.30).toFixed(10));
+          });
+          const inicial = resumenMateriaResultado(trimestres);
+          const fila = document.createElement('tr');
+          const celda = (texto, clase = '') => {
+            const td = document.createElement('td');
+            td.className = clase;
+            td.textContent = texto;
+            fila.appendChild(td);
+            return td;
+          };
+          celda(idx+1, 'sticky-col-num fw-bold text-muted');
+          const nombre = celda(est.nombres || '', 'sticky-col-nombre');
+          nombre.title = est.nombres || '';
+          nombre.insertAdjacentHTML('beforeend', badgeDistancia(est.modalidad) + badgeEstado(est.estado));
+          if (faltan) {
+            const aviso = document.createElement('span');
+            aviso.className = 'badge bg-light text-dark border ms-1';
+            aviso.textContent = 'Notas pendientes';
+            nombre.appendChild(aviso);
+          }
+          trimestres.forEach(n => celda(resumenMateriaFormato(n), obtenerClaseColor(n, false)));
+          const tdSup = celda('');
+          const input = document.createElement('input');
+          input.type = 'number'; input.min = '0'; input.max = '10'; input.step = 'any';
+          input.className = 'form-control form-control-sm text-center mx-auto resumen-supletorio';
+          input.style.maxWidth = '100px';
+          input.disabled = !inicial.habilitado;
+          input.placeholder = inicial.habilitado ? '0 a 10' : '—';
+          input.setAttribute('aria-label', 'Simular supletorio de ' + (est.nombres || 'estudiante'));
+          tdSup.appendChild(input);
+          const tdAnual = celda('');
+          const tdEstado = celda('');
+          const badge = document.createElement('span');
+          badge.setAttribute('aria-live', 'polite');
+          tdEstado.appendChild(badge);
+          const actualizar = () => {
+            const resultado = resumenMateriaResultado(trimestres, input.validity.valid && !input.disabled ? input.value : null);
+            tdAnual.textContent = resumenMateriaFormato(resultado.anual);
+            tdAnual.className = 'fw-bold ' + obtenerClaseColor(resultado.anual, true);
+            badge.textContent = resultado.estado;
+            badge.className = 'badge ' + (resultado.estado === 'APROBADO' ? 'bg-success' : resultado.estado === 'SUPLETORIO' ? 'bg-warning text-dark' : 'bg-danger');
+          };
+          input.addEventListener('input', () => {
+            if (!vigente()) return;
+            input.classList.toggle('is-invalid', !input.validity.valid);
+            actualizar();
+          });
+          actualizar();
+          tbody.appendChild(fila);
+        });
+      } catch (err) {
+        if (vigente()) mensaje('No se pudo cargar el resumen: ' + err.message);
+      }
+    }
+
+
     async function cargarVistaResumenAnual() {
       const reqId = ++currentViewRequestId;
       const asigId = document.getElementById('selectMateria').value.trim();
@@ -2746,6 +2955,7 @@ if (accAsist) accAsist.classList.add('d-none');
     }
 
     function aplicarCierreVisual(bloqueoObj, btnGuardarId) {
+        if (document.getElementById('selectModo').value === 'resumen_materia_curso') return;
         const oldAlert = document.getElementById('alertaBloqueoNotas');
         if (oldAlert) oldAlert.remove();
 
@@ -3579,6 +3789,7 @@ if (accAsist) accAsist.classList.add('d-none');
     }
 
     async function guardarDatos() {
+      if (document.getElementById('selectModo').value === 'resumen_materia_curso') return;
       const asigId = document.getElementById('selectMateria').value.trim();
       const trimestreVal = document.getElementById('selectTrimestre').value;
       const vistaVal = document.getElementById('selectVista').value;
