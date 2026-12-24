@@ -123,6 +123,23 @@
     #tablaSabanaAnual .sticky-col-nombre { left: 32px; box-shadow: none; }
     #tablaSabanaAnual thead th.sticky-col-num, #tablaSabanaAnual thead th.sticky-col-nombre { background: #9fc5e5 !important; }
     #tablaSabanaAnual .sabana-fin-grupo { border-right: 2px solid #000 !important; }
+    /* Mantener la simulación de supletorio tan compacta como las notas. */
+    #tablaSabanaAnual .sabana-col-supletorio {
+      width: 76px;
+      min-width: 76px;
+      max-width: 76px;
+      padding-left: 3px !important;
+      padding-right: 3px !important;
+    }
+    #tablaSabanaAnual .sabana-input-supletorio {
+      box-sizing: border-box;
+      width: 64px;
+      min-width: 64px;
+      max-width: 64px;
+      padding-left: 2px;
+      padding-right: 2px;
+      margin: 0 auto;
+    }
     #tablaSabanaAnual .sabana-promedio { background: var(--sabana-color, #f1f3f5) !important; box-shadow: none !important; color: #000 !important; font-weight: bold; }
     @media (max-width: 768px) {
       #contenedorTabla:has(#sabanaAnualScroll) { max-height: max(280px, calc(100vh - 380px)) !important; }
@@ -3157,7 +3174,7 @@ if (accAsist) accAsist.classList.add('d-none');
           const h=document.createElement('th');h.textContent=txt;h.colSpan=col;h.rowSpan=rs;h.className=cl;h.style.background='#9fc5e5';h.style.color='#172b40';row.appendChild(h);return h;
         }
         th(tr1,'No.',1,2,'sticky-col-num');th(tr1,'Apellidos y nombres',1,2,'sticky-col-nombre sabana-fin-grupo');
-        materias.forEach(m=>{th(tr1,m.nombre,6,1,'sabana-fin-grupo');['1er T.','2do T.','3er T.','Supletorio','Promedio','Cualitativa'].forEach((txt,i)=>{const h=th(tr2,txt,1,1,i===5?'sabana-fin-grupo':'');h.style.minWidth='65px';});});
+        materias.forEach(m=>{th(tr1,m.nombre,6,1,'sabana-fin-grupo');['1er T.','2do T.','3er T.','Supletorio','Promedio','Cualitativa'].forEach((txt,i)=>{const h=th(tr2,txt,1,1,i===3?'sabana-col-supletorio':i===5?'sabana-fin-grupo':'');if(i!==3)h.style.minWidth='65px';});});
         ['Promedio general','Cualitativa','Comportamiento'].forEach((t,i)=>th(tr1,t,1,2,i===2?'sabana-fin-grupo':''));
         datos.forEach(d=>{
           const row=tabla.tBodies[0].insertRow();
@@ -3167,7 +3184,7 @@ if (accAsist) accAsist.classList.add('d-none');
           const actualizadores=[];
           d.materias.forEach(m=>{
             m.trimestres.forEach(n=>td(sabanaAnualNota(n)));
-            const sup=td(''), inp=document.createElement('input');inp.type='number';inp.min='0';inp.max='10';inp.step='any';inp.className='form-control form-control-sm text-center';inp.style.minWidth='65px';inp.disabled=!resumenMateriaResultado(m.trimestres).habilitado;inp.placeholder=inp.disabled?'—':'0 a 10';inp.setAttribute('aria-label','Simular supletorio de '+d.nombre);sup.appendChild(inp);
+            const sup=td('','sabana-col-supletorio'), inp=document.createElement('input');inp.type='number';inp.min='0';inp.max='10';inp.step='any';inp.className='form-control form-control-sm text-center sabana-input-supletorio';inp.disabled=!resumenMateriaResultado(m.trimestres).habilitado;inp.placeholder=inp.disabled?'—':'0 a 10';inp.setAttribute('aria-label','Simular supletorio de '+d.nombre);sup.appendChild(inp);
             const prom=td('','sabana-promedio'), cual=td('','table-warning sabana-fin-grupo');
             const update=()=>{const r=resumenMateriaResultado(m.trimestres,m.supletorio);prom.textContent=sabanaAnualNota(r.anual)+(m.pendiente?'*':'');sabanaAnualPintarPromedio(prom,r.anual);cual.textContent=obtenerEscalaCualitativa(r.anual);};
             actualizadores.push(update);
