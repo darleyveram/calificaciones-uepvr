@@ -123,7 +123,7 @@
     #tablaSabanaAnual .sticky-col-nombre { left: 32px; box-shadow: none; }
     #tablaSabanaAnual thead th.sticky-col-num, #tablaSabanaAnual thead th.sticky-col-nombre { background: #9fc5e5 !important; }
     #tablaSabanaAnual .sabana-fin-grupo { border-right: 2px solid #000 !important; }
-    /* Mantener la simulación de supletorio tan compacta como las notas. */
+    /* Mantener la columna de supletorio tan compacta como las notas. */
     #tablaSabanaAnual .sabana-col-supletorio {
       width: 76px;
       min-width: 76px;
@@ -2693,7 +2693,7 @@ if (accAsist) accAsist.classList.add('d-none');
       if (celdaTotal) { celdaTotal.innerText = total.toFixed(2); celdaTotal.className = `total-trimestre fw-bold ${obtenerClaseColor(total, true)}`; }
     }
 
-    // === RESUMEN DE CALIFICACIONES DE MATERIA POR CURSO (SOLO CONSULTA) ===
+    // === RESUMEN DE CALIFICACIONES DE MATERIA POR CURSO (SUPLETORIOS ADMIN) ===
     function resumenMateriaPuedeConsultar(asig, cursoId, perfil = usuarioActualPerfil) {
       if (!perfil?.id || !asig || String(asig.curso_id) !== String(cursoId)) return false;
       if (perfil.rol === 'admin') return true;
@@ -2731,6 +2731,38 @@ if (accAsist) accAsist.classList.add('d-none');
         desde += data.length;
       }
       return filas;
+    }
+
+    function supletorioPeriodoActual() {
+      const periodo=String(infoInstitucion?.periodo_lectivo||'');
+      if(!periodo.trim()) throw new Error('Configure el período lectivo en Institución antes de consultar supletorios.');
+      return periodo;
+    }
+
+    async function leerSupletoriosRegistrados(columna,valor,periodo=supletorioPeriodoActual()) {
+      const filas=[];
+      for(let desde=0;;) {
+        const {data,error}=await supabaseClient.from('notas_supletorio')
+          .select('id,asignacion_id,estudiante_id,nota').eq('periodo_lectivo',periodo)
+          .eq(columna,valor).order('id').range(desde,desde+499);
+        if(error) throw new Error('No se pudieron consultar los supletorios registrados. Verifique que la migración SQL esté instalada. '+error.message);
+        if(!data?.length) break;
+        filas.push(...data);desde+=data.length;
+      }
+      return filas;
+    }
+
+    function supletorioTrimestresCompletos(parciales,examenes) {
+      const mapa=new Map();
+      const poner=(k,n)=>{const previo=mapa.get(k);if(!previo||Number(n.id)>Number(previo.id))mapa.set(k,n);};
+      (parciales||[]).forEach(n=>poner(`${n.asignacion_id}:${n.estudiante_id}:${n.trimestre}:${n.parcial}`,{id:n.id,nota:n.nota_parcial}));
+      (examenes||[]).forEach(n=>poner(`${n.asignacion_id}:${n.estudiante_id}:${n.trimestre}:ex`,{id:n.id,nota:n.examen}));
+      const valida=n=>n!=null&&n!==''&&Number.isFinite(Number(n))&&Number(n)>=0&&Number(n)<=10;
+      return (a,e)=>[1,2,3].every(t=>[1,2,'ex'].every(k=>valida(mapa.get(`${a}:${e}:${t}:${k}`)?.nota)));
+    }
+
+    function supletorioNotaValida(n) {
+      return typeof n==='number' && Number.isFinite(n) && n>=0 && n<=10 && Math.abs(n*100-Math.round(n*100))<1e-7;
     }
 
     async function cargarResumenMateriaCurso() {
@@ -2783,16 +2815,20 @@ if (accAsist) accAsist.classList.add('d-none');
         if (!resumenMateriaPuedeConsultar(asignacion, cursoId, perfil)) {
           mensaje('No tiene autorización para consultar esta materia.'); return;
         }
-        const [estData, parciales, examenes] = await Promise.all([
+        const periodo=supletorioPeriodoActual();
+        const [estData, parciales, examenes, supletorios] = await Promise.all([
           resumenMateriaLeerPaginas('estudiantes', 'id,nombres,curso_id,modalidad,estado', 'curso_id', cursoId),
           resumenMateriaLeerPaginas('notas_parcial_actividades', 'id,estudiante_id,trimestre,parcial,nota_parcial', 'asignacion_id', asigId),
-          resumenMateriaLeerPaginas('notas_trimestre', 'id,estudiante_id,trimestre,examen', 'asignacion_id', asigId)
+          resumenMateriaLeerPaginas('notas_trimestre', 'id,estudiante_id,trimestre,examen', 'asignacion_id', asigId),
+          leerSupletoriosRegistrados('asignacion_id',asigId,periodo)
         ]);
         if (!vigente()) return;
         const alumnos = procesarEstudiantesModalidad(estData)
           .sort((a,b) => String(a.nombres || '').localeCompare(String(b.nombres || ''), 'es'));
         if (!alumnos.length) { mensaje('No hay estudiantes para los filtros seleccionados.'); return; }
-        const p = new Map(), ex = new Map();
+        const p = new Map(), ex = new Map(), supMap=new Map(supletorios.map(n=>[String(n.estudiante_id),Number(n.nota)]));
+        const esAdmin=perfil.rol==='admin', registros=[];
+        let guardando=false;
         parciales.forEach(n => p.set(`${n.estudiante_id}:${n.trimestre}:${n.parcial}`, n.nota_parcial));
         examenes.forEach(n => ex.set(`${n.estudiante_id}:${n.trimestre}`, n.examen));
         const valor = n => n == null || n === '' || !Number.isFinite(Number(n)) ? 0 : Number(n);
@@ -2803,11 +2839,15 @@ if (accAsist) accAsist.classList.add('d-none');
                 <h6 class="fw-bold text-primary mb-1"><i class="bi bi-table me-2"></i>Resumen de calificaciones de materia por curso</h6>
                 <div id="tituloResumenMateria" class="fw-bold"></div>
               </div>
-              <button type="button" id="btnPDFResumenMateria" class="btn btn-danger btn-sm fw-bold" disabled>
-                <i class="bi bi-file-earmark-pdf-fill me-1"></i> Generar PDF
-              </button>
+              <div class="d-flex gap-2 flex-wrap">
+                ${esAdmin?'<button type="button" id="btnGuardarSupletorios" class="btn btn-success btn-sm fw-bold" disabled><i class="bi bi-save me-1"></i> Guardar supletorios</button>':''}
+                <button type="button" id="btnPDFResumenMateria" class="btn btn-danger btn-sm fw-bold" disabled>
+                  <i class="bi bi-file-earmark-pdf-fill me-1"></i> Generar PDF
+                </button>
+              </div>
             </div>
-            <div class="small text-muted mt-1"><i class="bi bi-lock me-1"></i> Solo lectura. El supletorio es una simulación temporal; no modifica ni guarda calificaciones. Las notas aún no registradas se calculan como 0, igual que en el resumen anual existente.</div>
+            <div class="small text-muted mt-1"><i class="bi bi-lock me-1"></i> ${esAdmin?'Solo administración puede registrar supletorios. Ingrese la nota (0 a 10, hasta dos decimales) y presione Guardar supletorios. Solo se permiten notas con las tres calificaciones trimestrales completas y promedio original de 4 a menos de 7. Para eliminar una nota registrada, deje la casilla vacía y guarde.':'Consulta de solo lectura: los supletorios son registrados exclusivamente por administración.'} Las notas pendientes se calculan como 0.</div>
+            <div id="estadoGuardadoSupletorios" class="small mt-1" role="status" aria-live="polite"></div>
           </div>
           <table class="table table-bordered table-sm mb-0 align-middle" id="tablaResumenMateriaCurso" style="min-width: 850px">
             <thead class="table-dark"><tr>
@@ -2820,14 +2860,26 @@ if (accAsist) accAsist.classList.add('d-none');
         cont.querySelector('#tituloResumenMateria').textContent =
           `${asig.cursos?.nombre || ''} — ${asig.materias?.nombre || ''}`;
         const tbody = cont.querySelector('tbody');
+        const btnPDF=cont.querySelector('#btnPDFResumenMateria'), btnGuardar=cont.querySelector('#btnGuardarSupletorios'), estadoGuardado=cont.querySelector('#estadoGuardadoSupletorios');
+        const cambios=()=>registros.filter(r=>r.editable && (r.input.value!==''?Number(r.input.value):null)!==r.anterior);
+        function controlesSupletorios(){
+          const cantidad=cambios().length;
+          const invalido=registros.some(r=>r.editable && (!r.input.validity.valid || (r.input.value!=='' && !supletorioNotaValida(Number(r.input.value)))));
+          if(btnGuardar)btnGuardar.disabled=guardando||!cantidad||invalido;
+          btnPDF.disabled=guardando||cantidad>0||invalido;
+          if(!guardando){estadoGuardado.className='small mt-1 '+(cantidad||invalido?'text-warning fw-bold':'text-muted');estadoGuardado.textContent=invalido?'Corrija las notas fuera de 0 a 10 o con más de dos decimales.':cantidad?cantidad+' cambio(s) sin guardar. Guarde antes de exportar el PDF.':'Se muestran los supletorios guardados del período '+periodo+'.';}
+        }
         alumnos.forEach((est, idx) => {
           let faltan = false;
           const trimestres = [1,2,3].map(t => {
             const p1 = p.get(`${est.id}:${t}:1`), p2 = p.get(`${est.id}:${t}:2`), examen = ex.get(`${est.id}:${t}`);
-            if ([p1,p2,examen].some(n => n == null || n === '')) faltan = true;
+            if ([p1,p2,examen].some(n => n == null || n === '' || !Number.isFinite(Number(n)) || Number(n)<0 || Number(n)>10)) faltan = true;
             return Number((valor(p1)*0.35 + valor(p2)*0.35 + valor(examen)*0.30).toFixed(10));
           });
           const inicial = resumenMateriaResultado(trimestres);
+          const anterior=supMap.get(String(est.id))??null;
+          const elegible=inicial.habilitado&&!faltan&&String(est.estado||'').toUpperCase()!=='RETIRADO';
+          const editable=esAdmin&&(elegible||anterior!==null);
           const fila = document.createElement('tr');
           const celda = (texto, clase = '') => {
             const td = document.createElement('td');
@@ -2849,12 +2901,15 @@ if (accAsist) accAsist.classList.add('d-none');
           trimestres.forEach(n => celda(resumenMateriaFormato(n), obtenerClaseColor(n, false)));
           const tdSup = celda('');
           const input = document.createElement('input');
-          input.type = 'number'; input.min = '0'; input.max = '10'; input.step = 'any';
+          input.type = 'number'; input.min = '0'; input.max = '10'; input.step = '0.01';
           input.className = 'form-control form-control-sm text-center mx-auto resumen-supletorio';
           input.style.maxWidth = '100px';
-          input.disabled = !inicial.habilitado;
-          input.placeholder = inicial.habilitado ? '0 a 10' : '—';
-          input.setAttribute('aria-label', 'Simular supletorio de ' + (est.nombres || 'estudiante'));
+          input.disabled = !editable;
+          input.value=anterior===null?'':String(anterior);
+          input.placeholder = elegible ? (esAdmin?'0 a 10':'Sin nota') : '—';
+          input.title=!esAdmin?'Solo administración puede modificar esta nota.':!elegible&&anterior!==null?'Solo puede retirar esta nota: ya no cumple las condiciones.':faltan?'Faltan calificaciones trimestrales.':!elegible?'No requiere supletorio.':'';
+          input.setAttribute('aria-label', 'Supletorio de ' + (est.nombres || 'estudiante'));
+          registros.push({input,anterior,editable,elegible,estudiante_id:String(est.id)});
           tdSup.appendChild(input);
           const tdAnual = celda('');
           const tdEstado = celda('');
@@ -2862,24 +2917,49 @@ if (accAsist) accAsist.classList.add('d-none');
           badge.setAttribute('aria-live', 'polite');
           tdEstado.appendChild(badge);
           const actualizar = () => {
-            const resultado = resumenMateriaResultado(trimestres, input.validity.valid && !input.disabled ? input.value : null);
+            const resultado = resumenMateriaResultado(trimestres, input.validity.valid && input.value!=='' && !faltan ? Number(input.value) : null);
             tdAnual.textContent = resumenMateriaFormato(resultado.anual);
             tdAnual.className = 'fw-bold ' + obtenerClaseColor(resultado.anual, true);
             badge.textContent = resultado.estado;
             badge.className = 'badge ' + (resultado.estado === 'APROBADO' ? 'bg-success' : resultado.estado === 'SUPLETORIO' ? 'bg-warning text-dark' : 'bg-danger');
           };
-          input.addEventListener('input', () => {
-            if (!vigente()) return;
+          if(editable)input.addEventListener('input', () => {
+            if (!vigente()||guardando) return;
+            input.setCustomValidity(!elegible && input.value!=='' && Number(input.value)!==anterior?'Esta nota solo puede eliminarse.':'');
             input.classList.toggle('is-invalid', !input.validity.valid);
-            actualizar();
+            actualizar();controlesSupletorios();
           });
           actualizar();
           tbody.appendChild(fila);
         });
-        const btnPDF = cont.querySelector('#btnPDFResumenMateria');
         const tablaResumen = cont.querySelector('#tablaResumenMateriaCurso');
-        btnPDF.disabled = false;
-        btnPDF.addEventListener('click', () => exportarPDFResumenMateriaCurso({ ...asig, ...asignacion }, vigente, tablaResumen, btnPDF));
+        controlesSupletorios();
+        btnPDF.addEventListener('click', () => {
+          if(guardando||cambios().length)return alert('Guarde los cambios antes de generar el PDF.');
+          exportarPDFResumenMateriaCurso({ ...asig, ...asignacion }, vigente, tablaResumen, btnPDF);
+        });
+        if(btnGuardar)btnGuardar.addEventListener('click',async()=>{
+          if(!vigente()||guardando||usuarioActualPerfil?.rol!=='admin')return;
+          const pendientes=cambios();
+          if(!pendientes.length)return;
+          if(pendientes.some(r=>!r.input.validity.valid || (r.input.value!==''&&(!r.elegible||!supletorioNotaValida(Number(r.input.value))))))return alert('Revise las notas y la elegibilidad de los estudiantes.');
+          if(!confirm('¿Guardar '+pendientes.length+' cambio(s) de supletorio en '+(asig.materias?.nombre||'esta materia')+'? Los cambios quedarán registrados en la base de datos.'))return;
+          const payload=pendientes.map(r=>({estudiante_id:r.estudiante_id,nota:r.input.value===''?null:Number(r.input.value),anterior:r.anterior}));
+          guardando=true;controlesSupletorios();
+          registros.forEach(r=>r.input.disabled=true);
+          estadoGuardado.className='small mt-1 text-primary fw-bold';estadoGuardado.textContent='Guardando supletorios...';
+          try {
+            const {data,error}=await supabaseClient.rpc('guardar_supletorios',{p_asignacion_id:asigId,p_periodo:periodo,p_cambios:payload});
+            if(error)throw error;
+            if(vigente()){alert('Supletorios guardados correctamente: '+data+' cambio(s).');await cargarResumenMateriaCurso();}
+          }catch(error){
+            if(vigente())alert('No se guardaron los cambios. '+(error.message||String(error)));
+          }finally{
+            if(vigente()){
+              guardando=false;registros.forEach(r=>r.input.disabled=!r.editable);controlesSupletorios();
+            }
+          }
+        });
       } catch (err) {
         if (vigente()) mensaje('No se pudo cargar el resumen: ' + err.message);
       }
@@ -2890,7 +2970,7 @@ if (accAsist) accAsist.classList.add('d-none');
       if (!vigente() || !resumenMateriaPuedeConsultar(asig, document.getElementById('selectCurso').value)) return;
       const filas = Array.from(tabla.tBodies[0]?.rows || []);
       if (!filas.length) return alert('No hay estudiantes para exportar.');
-      // No exportar una simulación inválida. Capturar la vista actual antes de esperar los logotipos.
+      // Capturar únicamente las notas registradas (el botón bloquea cambios sin guardar).
       const invalido = filas.map(f => f.querySelector('.resumen-supletorio'))
         .find(input => input && !input.disabled && !input.validity.valid);
       if (invalido) {
@@ -2905,7 +2985,7 @@ if (accAsist) accAsist.classList.add('d-none');
         return [
           c[0].textContent.trim(), nombre,
           c[2].textContent.trim(), c[3].textContent.trim(), c[4].textContent.trim(),
-          sup && !sup.disabled && sup.value !== '' ? resumenMateriaFormato(Number(sup.value)) : '—',
+          sup && sup.value !== '' ? resumenMateriaFormato(Number(sup.value)) : '—',
           c[6].textContent.trim(), c[7].textContent.trim()
         ];
       });
@@ -2974,7 +3054,7 @@ if (accAsist) accAsist.classList.add('d-none');
         agregarLinea([inst.amie && 'AMIE: ' + inst.amie, inst.periodo_lectivo && 'Año lectivo: ' + inst.periodo_lectivo, 'Fecha: ' + fecha].filter(Boolean).join(' | '), 8, 'normal');
         y = Math.max(y, 34);
         agregarLinea('CURSO: ' + curso + '  |  MATERIA: ' + materia, 10, 'bold', ancho - 2*margen);
-        agregarLinea('REPORTE DE CONSULTA — SUPLETORIO SIMULADO, NO REGISTRADO', 8, 'bold', ancho - 2*margen, [153, 76, 0]);
+        agregarLinea('REPORTE DE CONSULTA — SUPLETORIOS REGISTRADOS', 8, 'bold', ancho - 2*margen, [153, 76, 0]);
         const inicioTabla = y + 3;
         const anchoTabla = ancho - 2*margen;
         const anchoFirma = (anchoTabla - 12) / 2;
@@ -2982,7 +3062,7 @@ if (accAsist) accAsist.classList.add('d-none');
         const nombresFirma = [nombreDocente, nombreSecretaria].map(n =>
           doc.splitTextToSize(n || ' ', anchoFirma - 4));
         const lineasFirmas = Math.max(1, ...nombresFirma.map(n => n.length));
-        const notaPie = 'Las notas pendientes se calculan como 0. El supletorio solo simula el resultado y no modifica la base de datos.';
+        const notaPie = 'Las notas pendientes se calculan como 0. Los supletorios son registrados por administración.';
         doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5);
         const lineasPie = doc.splitTextToSize(notaPie, anchoTabla);
         const posicionPie = alto - 10 - lineasPie.length*3.6;
@@ -3055,7 +3135,7 @@ if (accAsist) accAsist.classList.add('d-none');
     function sabanaAnualPromedio(materias) {
       const obligatorias = materias.filter(m => !m.esOptativa);
       if (!obligatorias.length) return null;
-      return Number((obligatorias.reduce((s,m) => s + resumenMateriaResultado(m.trimestres, m.supletorio).anual, 0) / obligatorias.length).toFixed(10));
+      return Number((obligatorias.reduce((s,m) => s + resumenMateriaResultado(m.trimestres, m.pendiente?null:m.supletorio).anual, 0) / obligatorias.length).toFixed(10));
     }
 
     function sabanaAnualOrden(a) {
@@ -3126,14 +3206,17 @@ if (accAsist) accAsist.classList.add('d-none');
         const alumnos = procesarEstudiantesModalidad(estData).sort((a,b) => String(a.nombres||'').localeCompare(String(b.nombres||''),'es'));
         const asigs = asigData.sort((a,b) => sabanaAnualOrden(a)-sabanaAnualOrden(b) || String(a.materias?.nombre||'').localeCompare(String(b.materias?.nombre||''),'es'));
         if (!alumnos.length || !asigs.length) return mensaje('No hay estudiantes o materias asignadas para este curso.');
-        const pMap = new Map(), eMap = new Map(), cMap = new Map();
+        const pMap = new Map(), eMap = new Map(), cMap = new Map(), supMap = new Map();
+        const periodo=supletorioPeriodoActual();
         // Consultas paginadas por asignación, en grupos pequeños para no saturar Supabase.
         for (let i=0; i<asigs.length; i+=4) {
           await Promise.all(asigs.slice(i,i+4).map(async a => {
-            const [parciales, examenes] = await Promise.all([
+            const [parciales, examenes, supletorios] = await Promise.all([
               resumenMateriaLeerPaginas('notas_parcial_actividades','id,estudiante_id,trimestre,parcial,nota_parcial','asignacion_id',a.id),
-              resumenMateriaLeerPaginas('notas_trimestre','id,estudiante_id,trimestre,examen','asignacion_id',a.id)
+              resumenMateriaLeerPaginas('notas_trimestre','id,estudiante_id,trimestre,examen','asignacion_id',a.id),
+              leerSupletoriosRegistrados('asignacion_id',a.id,periodo)
             ]);
+            supletorios.forEach(n=>supMap.set(`${a.id}:${n.estudiante_id}`,Number(n.nota)));
             parciales.forEach(n => pMap.set(`${a.id}:${n.estudiante_id}:${n.trimestre}:${n.parcial}`,n.nota_parcial));
             examenes.forEach(n => eMap.set(`${a.id}:${n.estudiante_id}:${n.trimestre}`,n.examen));
           }));
@@ -3148,7 +3231,7 @@ if (accAsist) accAsist.classList.add('d-none');
           // Los datos llegan ordenados por id; priorizar registro general antes que uno de materia.
           if (!anterior || n.asignacion_id == null || anterior.asignacion_id != null) cMap.set(key,n);
         });
-        const falta = n => n == null || n === '' || !Number.isFinite(Number(n));
+        const falta = n => n == null || n === '' || !Number.isFinite(Number(n)) || Number(n)<0 || Number(n)>10;
         const val = n => falta(n) ? 0 : Number(n);
         const datos = alumnos.map((e,i) => {
           const materias = asigs.map(a => {
@@ -3158,14 +3241,14 @@ if (accAsist) accAsist.classList.add('d-none');
               if ([p1,p2,ex].some(falta)) pendiente=true;
               return Number((0.35*val(p1)+0.35*val(p2)+0.30*val(ex)).toFixed(10));
             });
-            return {trimestres, pendiente, esOptativa:!!a.es_optativa, supletorio:null};
+            return {trimestres, pendiente, esOptativa:!!a.es_optativa, supletorio:supMap.get(`${a.id}:${e.id}`)??null};
           });
           const comp = sabanaAnualComportamiento(cMap,e.id);
           return {num:i+1,nombre:e.nombres||'',modalidad:e.modalidad,estado:e.estado,materias,comportamiento:comp.letra,compCantidad:comp.cantidad,compPromedio:comp.promedio};
         });
         const materias = asigs.map(a => ({nombre:(a.es_optativa ? 'Optativa ('+(a.materias?.nombre||'Materia')+')' : a.materias?.nombre||'Materia'),esOptativa:!!a.es_optativa}));
         if(esPromocion){renderizarCertificadosPromocion(curso,materias,datos,vigente,cont);return;}
-        cont.innerHTML = '<div id="sabanaAnualCabecera" class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1">Sábana anual de calificaciones</h6><div id="sabanaCursoTitulo" class="fw-bold"></div><div class="small text-muted">Supletorios de simulación, no se guardan. * Notas pendientes (se calculan como 0). Promedio general sin optativas. Comportamiento con *: provisional, según parciales registrados.</div></div><button type="button" class="btn btn-danger btn-sm fw-bold" id="btnSabanaAnualPDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>Generar PDF</button></div><div id="sabanaAnualScroll" tabindex="0" aria-label="Tabla de calificaciones desplazable"><table id="tablaSabanaAnual" class="table table-bordered table-sm mb-0 align-middle"><thead></thead><tbody></tbody></table></div>';
+        cont.innerHTML = '<div id="sabanaAnualCabecera" class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1">Sábana anual de calificaciones</h6><div id="sabanaCursoTitulo" class="fw-bold"></div><div class="small text-muted">Supletorios registrados (solo lectura). Para modificarlos, administración debe usar Resumen de calificaciones de materia por curso. * Notas pendientes (se calculan como 0). Promedio general sin optativas. Comportamiento con *: provisional, según parciales registrados.</div></div><button type="button" class="btn btn-danger btn-sm fw-bold" id="btnSabanaAnualPDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>Generar PDF</button></div><div id="sabanaAnualScroll" tabindex="0" aria-label="Tabla de calificaciones desplazable"><table id="tablaSabanaAnual" class="table table-bordered table-sm mb-0 align-middle"><thead></thead><tbody></tbody></table></div>';
         cont.scrollLeft=0;cont.scrollTop=0;
         cont.querySelector('#sabanaCursoTitulo').textContent = curso.nombre_largo_mayuscula || curso.nombre;
         const tabla = cont.querySelector('#tablaSabanaAnual');
@@ -3184,11 +3267,10 @@ if (accAsist) accAsist.classList.add('d-none');
           const actualizadores=[];
           d.materias.forEach(m=>{
             m.trimestres.forEach(n=>td(sabanaAnualNota(n)));
-            const sup=td('','sabana-col-supletorio'), inp=document.createElement('input');inp.type='number';inp.min='0';inp.max='10';inp.step='any';inp.className='form-control form-control-sm text-center sabana-input-supletorio';inp.disabled=!resumenMateriaResultado(m.trimestres).habilitado;inp.placeholder=inp.disabled?'—':'0 a 10';inp.setAttribute('aria-label','Simular supletorio de '+d.nombre);sup.appendChild(inp);
+            const sup=td(m.supletorio===null?'—':sabanaAnualNota(m.supletorio),'sabana-col-supletorio');sup.title='Supletorio registrado por administración (solo lectura)';
             const prom=td('','sabana-promedio'), cual=td('','table-warning sabana-fin-grupo');
-            const update=()=>{const r=resumenMateriaResultado(m.trimestres,m.supletorio);prom.textContent=sabanaAnualNota(r.anual)+(m.pendiente?'*':'');sabanaAnualPintarPromedio(prom,r.anual);cual.textContent=obtenerEscalaCualitativa(r.anual);};
+            const update=()=>{const r=resumenMateriaResultado(m.trimestres,m.pendiente?null:m.supletorio);prom.textContent=sabanaAnualNota(r.anual)+(m.pendiente?'*':'');sabanaAnualPintarPromedio(prom,r.anual);cual.textContent=obtenerEscalaCualitativa(r.anual);};
             actualizadores.push(update);
-            inp.addEventListener('input',()=>{if(!vigente())return;inp.classList.toggle('is-invalid',!inp.validity.valid);m.supletorio=inp.validity.valid&&inp.value!==''?Number(inp.value):null;update();actualizarGeneral();});
           });
           const pg=td('','sabana-promedio'), cg=td('','table-warning');
           const celdaComp=td(d.comportamiento,'table-success sabana-fin-grupo');
@@ -3197,11 +3279,11 @@ if (accAsist) accAsist.classList.add('d-none');
           actualizadores.forEach(fn=>fn());actualizarGeneral();
         });
         const btn=cont.querySelector('#btnSabanaAnualPDF');
-        btn.addEventListener('click',()=>{const invalido=tabla.querySelector('input:invalid:not(:disabled)');if(invalido){invalido.focus();return alert('Corrija las notas de supletorio fuera del rango 0 a 10.');}exportarSabanaAnualCursoPDF(curso,materias,datos,vigente,btn);});
+        btn.addEventListener('click',()=>exportarSabanaAnualCursoPDF(curso,materias,datos,vigente,btn));
       } catch(err) {if(vigente()) mensaje('Error al cargar '+(esPromocion?'certificados de promoción':'la sábana anual')+': '+err.message);}
     }
 
-    // === CERTIFICADO ANUAL DE PROMOCIÓN (solo lectura, sin supletorios simulados) ===
+    // === CERTIFICADO ANUAL DE PROMOCIÓN (solo lectura, supletorios registrados) ===
     function promocionPuedeConsultar(curso, perfil=usuarioActualPerfil) {
       return !!(curso && perfil?.id && perfil.rol==='admin');
     }
@@ -3218,7 +3300,7 @@ if (accAsist) accAsist.classList.add('d-none');
     }
     function promocionCalcular(d,materias,curso) {
       const filas=materias.map((m,i)=>{
-        const dato=d.materias[i], n=dato ? resumenMateriaResultado(dato.trimestres).anual : null;
+        const dato=d.materias[i], n=dato ? resumenMateriaResultado(dato.trimestres,dato.pendiente?null:dato.supletorio).anual : null;
         const pendiente=!dato||dato.pendiente;
         return {nombre:m.nombre,soloCual:promocionSoloCualitativa(m),nota:n,pendiente,letra:obtenerEscalaCualitativa(n)+(pendiente?'*':''),criterio:promocionCriterio(n)};
       });
@@ -3229,7 +3311,7 @@ if (accAsist) accAsist.classList.add('d-none');
       if(String(d.estado||'').toUpperCase()==='RETIRADO'){estado='RETIRADO';motivo='Estudiante retirado.';}
       else if(!principales.length || filas.some(f=>f.pendiente||f.nota==null)){estado='PENDIENTE';motivo='Hay calificaciones pendientes o no hay materias obligatorias.';}
       else if(principales.some(f=>f.nota<4)){estado='REPROBADO';motivo='Tiene una o más materias obligatorias con nota inferior a 4.';}
-      else if(principales.some(f=>f.nota<7)){estado='SUPLETORIO';motivo='Tiene materias obligatorias pendientes de recuperación. No se usan simulaciones.';}
+      else if(principales.some(f=>f.nota<7)){estado='SUPLETORIO';motivo='Tiene materias obligatorias pendientes de recuperación.';}
       else if(d.compCantidad!==6 || d.compPromedio==null){estado='PENDIENTE';motivo='Faltan registros de comportamiento.';}
       else if(!String(curso.promueve_a||'').trim()){estado='PENDIENTE';motivo='Configure el campo Promueve a en el curso.';}
       return {principales,otras,promedio,pendientePromedio,estado,motivo,apto:estado==='APROBADO'};
@@ -3377,7 +3459,7 @@ if (accAsist) accAsist.classList.add('d-none');
     async function exportarSabanaAnualCursoPDF(curso,materias,datos,vigente,btn) {
       if(!vigente() || !sabanaAnualPuedeConsultar(curso) || !datos.length || !materias.length) return;
       const html=btn.innerHTML;btn.disabled=true;btn.textContent='Generando PDF...';
-      // Captura independiente de las simulaciones visibles en el momento del clic.
+      // Captura de las notas registradas visibles en el momento del clic.
       const filas=JSON.parse(JSON.stringify(datos));
       try {
         const {jsPDF}=window.jspdf||{};if(!jsPDF)throw new Error('No se pudo cargar jsPDF.');
@@ -3513,7 +3595,7 @@ if (accAsist) accAsist.classList.add('d-none');
               rect(x,y,wNum,rh);texto(d.num,x,y,wNum,rh,{size});x+=wNum;
               rect(x,y,wNombre,rh);texto(nombre,x,y,wNombre,rh,{left:true,size});x+=wNombre;
               d.materias.slice(b.inicio,b.fin).forEach(m=>{
-                const r=resumenMateriaResultado(m.trimestres,m.supletorio);
+                const r=resumenMateriaResultado(m.trimestres,m.pendiente?null:m.supletorio);
                 // Limitar decimales solo en impresión; no alterar el cálculo utilizado.
                 const fmt=n=>{const t=sabanaAnualNota(n);return t.length>6?(Math.floor(n*1000)/1000).toFixed(3).replace('.',','):t;};
                 const valores=[...m.trimestres.map(fmt),m.supletorio==null?'':fmt(m.supletorio),fmt(r.anual)+(m.pendiente?'*':''),obtenerEscalaCualitativa(r.anual)];
@@ -3541,7 +3623,7 @@ if (accAsist) accAsist.classList.add('d-none');
             const nombreRectorLineas=doc.splitTextToSize(nomRector||'',64);
             nombreRectorLineas.forEach((t,i)=>doc.text(t,margen+36,firmaY+4+i*3.2,{align:'center'}));
             doc.text('RECTOR',margen+36,firmaY+11,{align:'center'});
-            doc.setFont('times','normal');doc.setFontSize(6.7);doc.text('Supletorios simulados. * Notas pendientes = 0. Promedio sin optativas. Comportamiento con *: provisional; —: sin registros.',margen,alto-7,{maxWidth:ancho-2*margen-24});
+            doc.setFont('times','normal');doc.setFontSize(6.7);doc.text('Supletorios registrados. * Notas pendientes = 0. Promedio sin optativas. Comportamiento con *: provisional; —: sin registros.',margen,alto-7,{maxWidth:ancho-2*margen-24});
           }
         }
         const total=doc.internal.getNumberOfPages();
@@ -3566,9 +3648,11 @@ if (accAsist) accAsist.classList.add('d-none');
         if (reqId !== currentViewRequestId) return;
         estudiantes = procesarEstudiantesModalidad(estData || []);
 
-        const { data: pData } = await supabaseClient.from('notas_parcial_actividades').select('*').eq('asignacion_id', parseInt(asigId));
-        const { data: tData } = await supabaseClient.from('notas_trimestre').select('*').eq('asignacion_id', parseInt(asigId));
+        const pData=await resumenMateriaLeerPaginas('notas_parcial_actividades','id,asignacion_id,estudiante_id,trimestre,parcial,nota_parcial','asignacion_id',asigId);
+        const tData=await resumenMateriaLeerPaginas('notas_trimestre','id,asignacion_id,estudiante_id,trimestre,examen','asignacion_id',asigId);
         const { data: cData } = await supabaseClient.from('comportamiento_parcial').select('*').eq('curso_id', parseInt(asig.curso_id));
+        const supAnual=new Map((await leerSupletoriosRegistrados('asignacion_id',asigId)).map(n=>[String(n.estudiante_id),Number(n.nota)]));
+        const completasAnual=supletorioTrimestresCompletos(pData,tData);
         if (reqId !== currentViewRequestId) return;
 
         const notasMatriz = {}, compMatriz = {};
@@ -3617,13 +3701,14 @@ if (accAsist) accAsist.classList.add('d-none');
                 const t1 = (reg[1].p1 * 0.35) + (reg[1].p2 * 0.35) + (reg[1].ex * 0.30);
                 const t2 = (reg[2].p1 * 0.35) + (reg[2].p2 * 0.35) + (reg[2].ex * 0.30);
                 const t3 = (reg[3].p1 * 0.35) + (reg[3].p2 * 0.35) + (reg[3].ex * 0.30);
-                const promAnual = (t1 + t2 + t3) / 3;
+                const rAnual=resumenMateriaResultado([t1,t2,t3],completasAnual(asigId,est.id)?(supAnual.get(String(est.id))??null):null);
+                const promAnual = rAnual.anual;
 
                 const ct1 = (cReg[1].p1 + cReg[1].p2) / 2, ct2 = (cReg[2].p1 + cReg[2].p2) / 2, ct3 = (cReg[3].p1 + cReg[3].p2) / 2;
                 const promCompAnual = (ct1 + ct2 + ct3) / 3, letraCompAnual = convertirCualitativo(promCompAnual);
 
-                const obsBadge = promAnual >= 7 ? '<span class="badge bg-success">APROBADO</span>' : (promAnual >= 4 ? '<span class="badge bg-warning text-dark">SUPLETORIO</span>' : '<span class="badge bg-danger">REPROBADO</span>');
-                const estadoTexto = promAnual >= 7 ? 'APROBADO' : (promAnual >= 4 ? 'SUPLETORIO' : 'REPROBADO');
+                const estadoTexto=rAnual.estado;
+                const obsBadge='<span class="badge '+(estadoTexto==='APROBADO'?'bg-success':estadoTexto==='SUPLETORIO'?'bg-warning text-dark':'bg-danger')+'">'+estadoTexto+'</span>';
 
                 datosResumenAnualActual.push({
                   num: idx + 1, nombres: est.nombres, t1: t1.toFixed(2), t2: t2.toFixed(2), t3: t3.toFixed(2), promAnual: promAnual.toFixed(2), ct1: `${ct1.toFixed(2)} (${convertirCualitativo(ct1)})`, ct2: `${ct2.toFixed(2)} (${convertirCualitativo(ct2)})`, ct3: `${ct3.toFixed(2)} (${convertirCualitativo(ct3)})`, compAnual: `${promCompAnual.toFixed(2)} (${letraCompAnual})`, estado: estadoTexto
@@ -5086,12 +5171,13 @@ if (accAsist) accAsist.classList.add('d-none');
         asignaciones.sort((a, b) => a.es_optativa === b.es_optativa ? (a.materias?.nombre || '').localeCompare(b.materias?.nombre || '') : (a.es_optativa ? 1 : -1));
 
         // Consultamos notas, comportamiento, asistencia e incidencias en paralelo
-        const [resNotas, resTrim, resComp, resAsist, resInc] = await Promise.all([
-          supabaseClient.from('notas_parcial_actividades').select('*').eq('estudiante_id', estId),
-          supabaseClient.from('notas_trimestre').select('*').eq('estudiante_id', estId),
+        const [resNotas, resTrim, resComp, resAsist, resInc, supEstudiante] = await Promise.all([
+          resumenMateriaLeerPaginas('notas_parcial_actividades','id,asignacion_id,estudiante_id,trimestre,parcial,nota_parcial','estudiante_id',estId).then(data=>({data})),
+          resumenMateriaLeerPaginas('notas_trimestre','id,asignacion_id,estudiante_id,trimestre,examen','estudiante_id',estId).then(data=>({data})),
           supabaseClient.from('comportamiento_parcial').select('*').eq('estudiante_id', estId).eq('curso_id', cursoId),
           supabaseClient.from('asistencia_estudiantes').select('*').eq('estudiante_id', estId),
-          supabaseClient.from('incidencias').select('*').eq('curso_id', cursoId)
+          supabaseClient.from('incidencias').select('*').eq('curso_id', cursoId),
+          leerSupletoriosRegistrados('estudiante_id',estId)
         ]);
         if (reqId !== currentViewRequestId) return;
 
@@ -5189,19 +5275,22 @@ if (accAsist) accAsist.classList.add('d-none');
         let sT1_P1 = 0, sT1_P2 = 0, sT2_P1 = 0, sT2_P2 = 0, sT3_P1 = 0, sT3_P2 = 0;
         let sT1 = 0, sT2 = 0, sT3 = 0, contObl = 0;
         let materiasProcesadasParaPDF = [];
+        const supPorMateria=new Map(supEstudiante.map(n=>[String(n.asignacion_id),Number(n.nota)]));
+        const completasDetalle=supletorioTrimestresCompletos(resNotas.data,resTrim.data);
+        let sumaAnualFinal=0;
 
         let htmlAcordeon = asignaciones.map((a, idx) => {
           const m = matrizNotas[a.id];
           const t1_prom = (m.t1.p1 * 0.35) + (m.t1.p2 * 0.35) + (m.t1.ex * 0.30);
           const t2_prom = (m.t2.p1 * 0.35) + (m.t2.p2 * 0.35) + (m.t2.ex * 0.30);
           const t3_prom = (m.t3.p1 * 0.35) + (m.t3.p2 * 0.35) + (m.t3.ex * 0.30);
-          const promAnual = (t1_prom + t2_prom + t3_prom) / 3;
+          const promAnual = resumenMateriaResultado([t1_prom,t2_prom,t3_prom],completasDetalle(a.id,estId)?(supPorMateria.get(String(a.id))??null):null).anual;
           
           if (!m.es_optativa) {
              sT1_P1 += m.t1.p1; sT1_P2 += m.t1.p2; sT1 += t1_prom;
              sT2_P1 += m.t2.p1; sT2_P2 += m.t2.p2; sT2 += t2_prom;
              sT3_P1 += m.t3.p1; sT3_P2 += m.t3.p2; sT3 += t3_prom;
-             contObl++;
+             sumaAnualFinal+=promAnual; contObl++;
           }
           materiasProcesadasParaPDF.push({ nombre: m.nombre, optativa: m.es_optativa, t1_p1: m.t1.p1, t1_p2: m.t1.p2, t1_ex: m.t1.ex, t1_prom, t2_p1: m.t2.p1, t2_p2: m.t2.p2, t2_ex: m.t2.ex, t2_prom, t3_p1: m.t3.p1, t3_p2: m.t3.p2, t3_ex: m.t3.ex, t3_prom, promAnual });
 
@@ -5227,7 +5316,7 @@ if (accAsist) accAsist.classList.add('d-none');
         }).join('');
 
         const calcP = (sum) => contObl > 0 ? (sum / contObl) : 0;
-        const promAnual = contObl > 0 ? ((sT1 + sT2 + sT3) / (contObl * 3)) : 0;
+        const promAnual = contObl > 0 ? sumaAnualFinal / contObl : 0;
 
         // Estructura de tarjetas de resumen (4 columnas con Promedio, Comportamiento, Días Asistidos y Reportes)
         const generarTarjetas = (id, dDisplay, pProm, pCompLetra, diasAsist, dReportes, tTitulo) => `
