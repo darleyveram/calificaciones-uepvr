@@ -93,45 +93,45 @@
         z-index: 16 !important; 
     }
     /* Sábana anual: la barra de título permanece fuera de la zona desplazable. */
-    #contenedorTabla:has(#sabanaAnualScroll) {
+    #contenedorTabla:has(:is(#sabanaAnualScroll,#sabanaCompScroll)) {
       display: flex;
       flex-direction: column;
       overflow: hidden !important;
       min-height: 0;
       max-height: max(280px, calc(100vh - 230px)) !important;
     }
-    #sabanaAnualCabecera { flex: 0 0 auto; min-width: 0; background: #f8f9fa; border-bottom: 2px solid #000 !important; }
-    #sabanaAnualScroll { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; }
-    #tablaSabanaAnual {
+    :is(#sabanaAnualCabecera,#sabanaCompCabecera) { flex: 0 0 auto; min-width: 0; background: #f8f9fa; border-bottom: 2px solid #000 !important; }
+    :is(#sabanaAnualScroll,#sabanaCompScroll) { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) {
       width: max-content;
       min-width: 100%;
       border-collapse: separate !important;
       border-spacing: 0;
       border: 0 !important;
     }
-    #tablaSabanaAnual > :not(caption) > * { border: 0 !important; }
-    #tablaSabanaAnual th, #tablaSabanaAnual td {
+    :is(#tablaSabanaAnual,#tablaSabanaComp) > :not(caption) > * { border: 0 !important; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) th, :is(#tablaSabanaAnual,#tablaSabanaComp) td {
       border: 0 !important;
       border-right: 1px solid #000 !important;
       border-bottom: 1px solid #000 !important;
       background-clip: border-box;
       white-space: nowrap;
     }
-    #tablaSabanaAnual thead { position: sticky; top: 0; z-index: 20; box-shadow: none; }
-    #tablaSabanaAnual thead tr:first-child th { border-top: 1px solid #000 !important; }
-    #tablaSabanaAnual .sticky-col-num { width: 32px; min-width: 32px; max-width: 32px; padding-left: 1px; padding-right: 1px; border-left: 1px solid #000 !important; }
-    #tablaSabanaAnual .sticky-col-nombre { left: 32px; box-shadow: none; }
-    #tablaSabanaAnual thead th.sticky-col-num, #tablaSabanaAnual thead th.sticky-col-nombre { background: #9fc5e5 !important; }
-    #tablaSabanaAnual .sabana-fin-grupo { border-right: 2px solid #000 !important; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) thead { position: sticky; top: 0; z-index: 20; box-shadow: none; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) thead tr:first-child th { border-top: 1px solid #000 !important; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) .sticky-col-num { width: 32px; min-width: 32px; max-width: 32px; padding-left: 1px; padding-right: 1px; border-left: 1px solid #000 !important; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) .sticky-col-nombre { left: 32px; box-shadow: none; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) thead th.sticky-col-num, :is(#tablaSabanaAnual,#tablaSabanaComp) thead th.sticky-col-nombre { background: #9fc5e5 !important; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) .sabana-fin-grupo { border-right: 2px solid #000 !important; }
     /* Mantener la columna de supletorio tan compacta como las notas. */
-    #tablaSabanaAnual .sabana-col-supletorio {
+    :is(#tablaSabanaAnual,#tablaSabanaComp) .sabana-col-supletorio {
       width: 76px;
       min-width: 76px;
       max-width: 76px;
       padding-left: 3px !important;
       padding-right: 3px !important;
     }
-    #tablaSabanaAnual .sabana-input-supletorio {
+    :is(#tablaSabanaAnual,#tablaSabanaComp) .sabana-input-supletorio {
       box-sizing: border-box;
       width: 64px;
       min-width: 64px;
@@ -140,13 +140,17 @@
       padding-right: 2px;
       margin: 0 auto;
     }
-    #tablaSabanaAnual .sabana-promedio { background: var(--sabana-color, #f1f3f5) !important; box-shadow: none !important; color: #000 !important; font-weight: bold; }
+    :is(#tablaSabanaAnual,#tablaSabanaComp) .sabana-promedio { background: var(--sabana-color, #f1f3f5) !important; box-shadow: none !important; color: #000 !important; font-weight: bold; }
     @media (max-width: 768px) {
-      #contenedorTabla:has(#sabanaAnualScroll) { max-height: max(280px, calc(100vh - 380px)) !important; }
-      #tablaSabanaAnual .sticky-col-num { width: 24px; min-width: 24px; max-width: 24px; }
-      #tablaSabanaAnual .sticky-col-nombre { left: 24px; }
+      #contenedorTabla:has(:is(#sabanaAnualScroll,#sabanaCompScroll)) { max-height: max(280px, calc(100vh - 380px)) !important; }
+      :is(#tablaSabanaAnual,#tablaSabanaComp) .sticky-col-num { width: 24px; min-width: 24px; max-width: 24px; }
+      :is(#tablaSabanaAnual,#tablaSabanaComp) .sticky-col-nombre { left: 24px; }
     }
 
+    #tablaSabanaComp thead th { background: #9fc5e5 !important; color: #172b40; }
+    #tablaSabanaComp th:not(.sticky-col-num):not(.sticky-col-nombre), #tablaSabanaComp td:not(.sticky-col-num):not(.sticky-col-nombre) { min-width: 86px; }
+    #tablaSabanaComp thead th:last-child { border-right: 2px solid #000 !important; }
+    #tablaSabanaComp tbody td:last-child { border-right: 2px solid #000 !important; }
     /* Animación del botón de tareas */
     .btn-pulse {
         animation: pulse 2s infinite;
@@ -268,6 +272,7 @@
               <option value="nomina_inasistencias" id="optModoNominaInasistencias" class="d-none text-danger fw-bold">📋 Nómina de Inasistencias</option>
               <option value="consulta_faltas" id="optModoConsultaFaltas" class="d-none text-danger fw-bold">🚨 Consulta de Faltas (Inspectores)</option>
               <option value="comportamiento" id="optModoComportamiento" class="d-none">🤝 Evaluación de Comportamiento</option>
+              <option value="sabana_comportamiento_curso" id="optModoSabanaComportamiento" class="d-none">📋 Sábana anual de comportamiento</option>
               <option value="tutoria" id="optModoTutoria" class="d-none">📊 Reportes y Libretas de Tutoría</option>
               <option value="reporte_estudiante" id="optModoReporteEstudiante" class="d-none">🧑‍🎓 Reporte Total por Estudiante</option>
               <option value="certificados" id="optModoCertificados" class="d-none">📜 Certificados de Matrícula</option>
@@ -1077,6 +1082,7 @@
         if (puedeVerAsistencia) {
     document.getElementById('optModoAsistencia').classList.remove('d-none');
     document.getElementById('optModoComportamiento').classList.remove('d-none');
+    document.getElementById('optModoSabanaComportamiento')?.classList.remove('d-none');
     const optCit = document.getElementById('optModoCitaciones');
     if (optCit) optCit.classList.remove('d-none');
     const optFaltas = document.getElementById('optModoConsultaFaltas');
@@ -1239,7 +1245,7 @@
         return alCambiarModo(); // Reinicia la vista a una zona segura y detiene la ejecución
     }
 
-    const modulosAsistencia = ['asistencia', 'comportamiento', 'citaciones', 'consulta_faltas', 'nomina_inasistencias'];
+    const modulosAsistencia = ['asistencia', 'comportamiento', 'sabana_comportamiento_curso', 'citaciones', 'consulta_faltas', 'nomina_inasistencias'];
     if (!puedeVerAsistencia && modulosAsistencia.includes(modo)) {
         alert('⚠️ ALERTA DE SEGURIDAD: Este módulo requiere permisos especiales de Inspección o Rectorado.');
         document.getElementById('selectModo').value = 'calificaciones';
@@ -1278,7 +1284,14 @@
     if(boxVisorCurso) boxVisorCurso.classList.add('d-none');
     if(accVisorHorarios) accVisorHorarios.classList.add('d-none');
 
-    if (modo === 'sabana_anual_curso') {
+    if (modo === 'sabana_comportamiento_curso') {
+        boxCurso.classList.remove('d-none'); boxMateria.classList.add('d-none');
+        boxVista.classList.add('d-none'); boxParcialAsist.classList.add('d-none');
+        boxParcialTut.classList.add('d-none'); boxTrimestre.classList.add('d-none'); optAnual.classList.add('d-none');
+        selectCurso.replaceChildren(new Option('Seleccione curso...', ''));
+        if(puedeVerAsistencia)todosCursos.forEach(c=>selectCurso.add(new Option(c.nombre,String(c.id))));
+    }
+    else if (modo === 'sabana_anual_curso') {
         boxCurso.classList.remove('d-none'); boxMateria.classList.add('d-none');
         boxVista.classList.add('d-none'); boxParcialAsist.classList.add('d-none');
         boxParcialTut.classList.add('d-none'); boxTrimestre.classList.add('d-none'); optAnual.classList.add('d-none');
@@ -1611,6 +1624,12 @@ if (accAsist) accAsist.classList.add('d-none');
   return;
 }
 
+      if (modo === 'sabana_comportamiento_curso') {
+        controles.forEach(b=>b.disabled=true);
+        document.getElementById('accionesVisorHorarios')?.classList.add('d-none');
+        cargarSabanaComportamientoCurso();
+        return;
+      }
       if (modo === 'sabana_anual_curso' || modo === 'certificados_promocion') {
         document.getElementById('accionesVisorHorarios')?.classList.add('d-none');
         cargarSabanaAnualCurso(modo);
@@ -3283,6 +3302,218 @@ if (accAsist) accAsist.classList.add('d-none');
       } catch(err) {if(vigente()) mensaje('Error al cargar '+(esPromocion?'certificados de promoción':'la sábana anual')+': '+err.message);}
     }
 
+    // === SÁBANA ANUAL DE COMPORTAMIENTO (consulta por curso, sin escrituras) ===
+    function sabanaCompPuedeConsultar(perfil=usuarioActualPerfil) {
+      return !!(perfil?.id&&(perfil.rol==='admin'||perfil.puede_gestionar_asistencia===true));
+    }
+    async function sabanaCompVerificarPerfil() {
+      const {data,error}=await supabaseClient.auth.getSession();
+      if(error)throw error;
+      const id=data?.session?.user?.id;
+      if(!id||id!==usuarioActualPerfil?.id)throw new Error('Sesión no válida. Inicie sesión nuevamente.');
+      const {data:perfil,error:err}=await supabaseClient.from('perfiles').select('id,rol,puede_gestionar_asistencia').eq('id',id).maybeSingle();
+      if(err)throw err;
+      if(!sabanaCompPuedeConsultar(perfil))throw new Error('Acceso reservado a administración e inspección autorizada.');
+      return perfil;
+    }
+    async function sabanaCompLeer(cursoId) {
+      const filas=[];
+      for(let desde=0;;){
+        const {data,error}=await supabaseClient.from('comportamiento_parcial')
+          .select('id,estudiante_id,curso_id,trimestre,parcial,total_cuantitativo,total_cualitativo')
+          .eq('curso_id',cursoId).is('asignacion_id',null).order('id').range(desde,desde+499);
+        if(error)throw error;
+        if(!data?.length)break;
+        filas.push(...data);desde+=data.length;
+      }
+      return filas;
+    }
+    function sabanaCompConsolidar(alumnos,registros) {
+      const mapa=new Map(),duplicados=new Set();
+      registros.forEach(r=>{
+        const t=Number(r.trimestre),p=Number(r.parcial);
+        if(![1,2,3].includes(t)||![1,2].includes(p))return;
+        const k=`${r.estudiante_id}:${t}:${p}`;
+        if(mapa.has(k))duplicados.add(k);
+        mapa.set(k,r);
+      });
+      function promedio(partes,esperados){
+        const validas=partes.filter(a=>a.nota!==null);
+        const n=validas.length?Number((validas.reduce((s,a)=>s+a.nota,0)/validas.length).toFixed(10)):null;
+        return {nota:n,letra:n===null?'':convertirCualitativo(n),cantidad:validas.length,esperados,provisional:validas.length>0&&validas.length<esperados,estado:n===null?'sin_registro':'ok'};
+      }
+      return alumnos.map((e,i)=>{
+        const parciales=[];
+        const trimestres=[1,2,3].map(t=>{
+          const ps=[1,2].map(p=>{
+            const k=`${e.id}:${t}:${p}`,r=mapa.get(k);
+            const n=r?.total_cuantitativo;
+            if(duplicados.has(k))return {nota:null,letra:'',estado:'duplicado'};
+            if(!r)return {nota:null,letra:'',estado:'sin_registro'};
+            if(n==null||n===''||!Number.isFinite(Number(n))||Number(n)<0||Number(n)>10)return {nota:null,letra:'',estado:'invalido'};
+            const nota=Number(n),letra=String(r.total_cualitativo||'').trim().toUpperCase();
+            return {nota,letra:['A','B','C','D','E'].includes(letra)?letra:convertirCualitativo(nota),estado:'ok'};
+          });
+          parciales.push(...ps);
+          return {parciales:ps,promedio:promedio(ps,2)};
+        });
+        return {num:i+1,nombre:e.nombres||'',estado:e.estado,modalidad:e.modalidad,trimestres,anual:promedio(parciales,6),
+          duplicados:parciales.filter(p=>p.estado==='duplicado').length,invalidos:parciales.filter(p=>p.estado==='invalido').length};
+      });
+    }
+    function sabanaCompCelda(r) {
+      if(r.estado==='duplicado')return 'DUP';
+      if(r.estado==='invalido')return 'INV';
+      if(r.nota===null)return '—';
+      let n=r.nota.toFixed(2);
+      if(convertirCualitativo(Number(n))!==convertirCualitativo(r.nota))n=(Math.floor(r.nota*100)/100).toFixed(2);
+      return n.replace('.',',')+' ('+r.letra+')'+(r.provisional?'*':'');
+    }
+    function sabanaCompColor(r,promedio=false) {
+      if(r.estado==='duplicado'||r.estado==='invalido')return [248,215,218];
+      if(r.nota===null)return [241,243,245];
+      if(r.nota<4)return [248,215,218];
+      if(r.nota<7)return [255,243,205];
+      return promedio?[217,234,211]:null;
+    }
+    function sabanaCompValores(d) {
+      return [...d.trimestres.flatMap(t=>[...t.parciales,t.promedio]),d.anual];
+    }
+    function sabanaCompLeyenda() {
+      return '* Promedio provisional: solo parciales registrados. — Sin registro. DUP: duplicado. INV: nota inválida. No se asigna 10 ni 0 por ausencia.';
+    }
+    async function cargarSabanaComportamientoCurso() {
+      const req=++currentViewRequestId,cursoId=document.getElementById('selectCurso').value,cont=document.getElementById('contenedorTabla');
+      const vigente=()=>req===currentViewRequestId&&document.getElementById('selectModo').value==='sabana_comportamiento_curso'&&document.getElementById('selectCurso').value===cursoId;
+      const mensaje=(txt,cl='text-muted')=>{cont.replaceChildren();const d=document.createElement('div');d.className='py-4 text-center '+cl;d.textContent=txt;cont.appendChild(d);};
+      document.getElementById('alertaBloqueoNotas')?.remove();
+      if(!sabanaCompPuedeConsultar())return mensaje('Acceso reservado a administración e inspección.','text-danger');
+      if(!cursoId)return mensaje('Seleccione un curso.');
+      if(!todosCursos.some(c=>String(c.id)===cursoId))return mensaje('Curso no disponible.');
+      mensaje('Cargando sábana de comportamiento...');
+      try{
+        await sabanaCompVerificarPerfil();
+        if(!vigente())return;
+        const [c,alumnos,registros]=await Promise.all([
+          supabaseClient.from('cursos').select('id,nombre,nombre_largo_mayuscula').eq('id',cursoId).maybeSingle(),
+          resumenMateriaLeerPaginas('estudiantes','id,nombres,curso_id,modalidad,estado','curso_id',cursoId),
+          sabanaCompLeer(cursoId)
+        ]);
+        if(!vigente())return;
+        if(c.error)throw c.error;
+        if(!c.data)throw new Error('Curso no encontrado o sin permiso de lectura.');
+        const curso=c.data,nomina=procesarEstudiantesModalidad(alumnos).sort((a,b)=>String(a.nombres||'').localeCompare(String(b.nombres||''),'es'));
+        if(!nomina.length)return mensaje('No hay estudiantes para los filtros seleccionados.');
+        const datos=sabanaCompConsolidar(nomina,registros);
+        const completos=datos.filter(d=>d.anual.cantidad===6).length;
+        cont.innerHTML='<div id="sabanaCompCabecera" class="p-3 d-flex flex-wrap align-items-center justify-content-between gap-2"><div><h6 class="text-primary fw-bold mb-1"><i class="bi bi-table me-1"></i>Sábana anual de comportamiento</h6><div id="sabanaCompCurso" class="fw-bold"></div><div id="sabanaCompEstado" class="small text-muted"></div><div id="sabanaCompLeyenda" class="small text-muted mt-1"></div></div><button type="button" class="btn btn-danger btn-sm fw-bold" id="btnSabanaCompPDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>Generar PDF</button></div><div id="sabanaCompScroll" tabindex="0" aria-label="Tabla de comportamiento desplazable"><table id="tablaSabanaComp" class="table table-bordered table-sm mb-0 align-middle"><thead></thead><tbody></tbody></table></div>';
+        cont.scrollLeft=0;cont.scrollTop=0;
+        cont.querySelector('#sabanaCompCurso').textContent=curso.nombre_largo_mayuscula||curso.nombre;
+        cont.querySelector('#sabanaCompEstado').textContent='Solo lectura · '+datos.length+' estudiantes · '+completos+' con 6 parciales registrados';
+        cont.querySelector('#sabanaCompLeyenda').textContent=sabanaCompLeyenda();
+        const tabla=cont.querySelector('#tablaSabanaComp'),tr1=tabla.tHead.insertRow(),tr2=tabla.tHead.insertRow();
+        function th(row,t,col=1,rs=1,cl=''){const h=document.createElement('th');h.textContent=t;h.colSpan=col;h.rowSpan=rs;h.className=cl;row.appendChild(h);return h;}
+        th(tr1,'No.',1,2,'sticky-col-num');th(tr1,'Apellidos y nombres',1,2,'sticky-col-nombre sabana-fin-grupo');
+        ['Primer trimestre','Segundo trimestre','Tercer trimestre'].forEach(t=>{
+          th(tr1,t,3,1,'sabana-fin-grupo');
+          ['1er parcial','2do parcial','Promedio'].forEach((x,i)=>th(tr2,x,1,1,i===2?'sabana-fin-grupo':''));
+        });
+        th(tr1,'Promedio anual',1,2,'sabana-fin-grupo');
+        datos.forEach(d=>{
+          const tr=tabla.tBodies[0].insertRow();const td=(txt,cl='')=>{const c=tr.insertCell();c.textContent=txt;c.className=cl;return c;};
+          td(d.num,'sticky-col-num');const nombre=td(d.nombre,'sticky-col-nombre sabana-fin-grupo');nombre.title=d.nombre;
+          nombre.insertAdjacentHTML('beforeend',badgeDistancia(d.modalidad)+badgeEstado(d.estado));
+          sabanaCompValores(d).forEach((r,i)=>{
+            const esProm=i===2||i===5||i===8||i===9;
+            const celda=td(sabanaCompCelda(r),esProm?'sabana-fin-grupo fw-bold':'');
+            const color=sabanaCompColor(r,esProm);if(color)celda.style.setProperty('background-color','rgb('+color.join(',')+')','important');
+            celda.title=r.estado==='duplicado'?'Registros generales duplicados: se excluyen del promedio.':r.estado==='invalido'?'Registro con calificación inválida: se excluye del promedio.':r.nota===null?'No hay calificación registrada':esProm?r.cantidad+' de '+r.esperados+' parciales válidos':'Calificación registrada';
+          });
+        });
+        const btn=cont.querySelector('#btnSabanaCompPDF');
+        btn.addEventListener('click',()=>exportarSabanaComportamientoPDF(curso,datos,vigente,btn));
+      }catch(err){if(vigente())mensaje('No se pudo cargar la sábana de comportamiento: '+(err.message||err),'text-danger fw-bold');}
+    }
+
+    // A4 horizontal: todas las columnas siempre juntas, y toda la nómina si cabe legiblemente.
+    function construirSabanaComportamientoPDF(doc,curso,datos,inst={},logos=[null,null]) {
+      const W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),m=7,mm=0.352778;
+      const area=W-2*m,wNum=8,wNombre=77,w=(area-wNum-wNombre)/10,azul=[159,197,229];
+      const nombreFila=d=>d.nombre+(d.modalidad==='DISTANCIA'?' (Distancia)':'')+(d.estado==='RETIRADO'?' (Retirado)':'');
+      const cab=[inst.nombre_arriba||'Unidad Educativa Particular',inst.nombre_abajo||'"VICENTE ROCAFUERTE"',inst.amie?'CÓDIGO AMIE: '+inst.amie:'',inst.periodo_lectivo?'Año lectivo: '+inst.periodo_lectivo:'','SÁBANA ANUAL DE COMPORTAMIENTO',curso.nombre_largo_mayuscula||curso.nombre].filter(Boolean);
+      let yCab=7;const lineasCab=[];
+      cab.forEach((t,i)=>{
+        const size=i<2?10:8.5;doc.setFont('times','bold');doc.setFontSize(size);
+        doc.splitTextToSize(String(t),W-88).forEach(linea=>{lineasCab.push({linea,size,y:yCab});yCab+=Math.max(3.7,size*mm*1.18);});
+      });
+      const yTabla=Math.max(32,yCab+2),h1=7,h2=8,inicio=yTabla+h1+h2,limite=H-24,disponible=limite-inicio;
+      function medir(size,pad){
+        doc.setFont('times','normal');doc.setFontSize(size);
+        const alturas=datos.map(d=>Math.max(size*mm*1.12+pad,doc.splitTextToSize(nombreFila(d),wNombre-2).length*size*mm*1.12+pad));
+        return {size,alturas,total:alturas.reduce((s,n)=>s+n,0)};
+      }
+      let plan=medir(8.5,1.6);
+      for(const [sz,pad] of [[8,1.2],[7.5,.9],[7,.75],[6.5,.65],[6,.6]]){if(plan.total<=disponible)break;plan=medir(sz,pad);}
+      const rangos=[];let desde=0;
+      while(desde<datos.length){
+        let fin=desde,altura=0;while(fin<datos.length&&altura+plan.alturas[fin]<=disponible){altura+=plan.alturas[fin++];}
+        if(fin===desde)throw new Error('Un nombre de estudiante excede el espacio de una página.');
+        rangos.push([desde,fin]);desde=fin;
+      }
+      function rect(x,y,an,al,color){doc.setDrawColor(0);doc.setLineWidth(.2);if(color){doc.setFillColor(...color);doc.rect(x,y,an,al,'FD');}else doc.rect(x,y,an,al,'S');}
+      function texto(t,x,y,an,al,size,bold=false,izq=false){
+        doc.setFont('times',bold?'bold':'normal');doc.setFontSize(size);doc.setTextColor(0);
+        const lineas=doc.splitTextToSize(String(t??''),an-1.6),lh=size*mm*1.12;
+        doc.text(lineas,izq?x+.8:x+an/2,y+(al-lineas.length*lh)/2+size*mm*.85,{align:izq?'left':'center',lineHeightFactor:1.12});
+      }
+      rangos.forEach(([a,b],pagina)=>{
+        if(pagina)doc.addPage('a4','landscape');
+        if(logos[0])try{doc.addImage(logos[0],'PNG',m+15,5,18,18);}catch(e){}
+        if(logos[1])try{doc.addImage(logos[1],'PNG',W-m-33,5,18,18);}catch(e){}
+        lineasCab.forEach(t=>{doc.setFont('times','bold');doc.setFontSize(t.size);doc.setTextColor(0);doc.text(t.linea,W/2,t.y,{align:'center'});});
+        let x=m;rect(x,yTabla,wNum,h1+h2,azul);texto('No.',x,yTabla,wNum,h1+h2,8,true);x+=wNum;
+        rect(x,yTabla,wNombre,h1+h2,azul);texto('Apellidos y nombres',x,yTabla,wNombre,h1+h2,9,true);x+=wNombre;
+        ['Primer trimestre','Segundo trimestre','Tercer trimestre'].forEach(t=>{
+          rect(x,yTabla,3*w,h1,azul);texto(t,x,yTabla,3*w,h1,9,true);
+          ['1er parcial','2do parcial','Promedio'].forEach((v,j)=>{rect(x+j*w,yTabla+h1,w,h2,azul);texto(v,x+j*w,yTabla+h1,w,h2,8,true);});x+=3*w;
+        });
+        rect(x,yTabla,w,h1+h2,azul);texto('Promedio anual',x,yTabla,w,h1+h2,8,true);
+        let y=inicio;
+        for(let i=a;i<b;i++){
+          const d=datos[i],rh=plan.alturas[i];x=m;
+          rect(x,y,wNum,rh);texto(d.num,x,y,wNum,rh,plan.size);x+=wNum;
+          rect(x,y,wNombre,rh);texto(nombreFila(d),x,y,wNombre,rh,plan.size,false,true);x+=wNombre;
+          sabanaCompValores(d).forEach((r,j)=>{const prom=j===2||j===5||j===8||j===9;rect(x,y,w,rh,sabanaCompColor(r,prom));texto(sabanaCompCelda(r),x,y,w,rh,plan.size,prom);x+=w;});
+          y+=rh;
+        }
+        doc.setDrawColor(0);doc.setLineWidth(.48);
+        [m,m+wNum+wNombre,m+wNum+wNombre+3*w,m+wNum+wNombre+6*w,m+wNum+wNombre+9*w,W-m].forEach(xx=>doc.line(xx,yTabla,xx,y));
+        doc.line(m,yTabla,W-m,yTabla);doc.line(m,y,W-m,y);
+        doc.setFont('times','normal');doc.setFontSize(7.5);doc.text(sabanaCompLeyenda(),m,H-17,{maxWidth:W-2*m});
+        doc.setFont('times','bold');doc.setFontSize(8);doc.text('Consulta de solo lectura · Calificaciones generales del curso',m,H-7);
+        doc.text('Página '+(pagina+1)+' de '+rangos.length,W-m,H-7,{align:'right'});
+      });
+      return rangos.length;
+    }
+    async function exportarSabanaComportamientoPDF(curso,datos,vigente,btn){
+      if(!vigente()||!sabanaCompPuedeConsultar()||!datos.length)return;
+      const html=btn.innerHTML;btn.disabled=true;btn.textContent='Generando PDF...';
+      try{
+        await sabanaCompVerificarPerfil();
+        if(!vigente())return;
+        const {jsPDF}=window.jspdf||{};if(!jsPDF)throw new Error('No se pudo cargar jsPDF.');
+        const inst=infoInstitucion||{};
+        const logo=url=>new Promise(resolve=>{const t=setTimeout(()=>resolve(null),4000);Promise.resolve().then(()=>obtenerBase64DesdeUrl(url)).then(r=>{clearTimeout(t);resolve(r);},()=>{clearTimeout(t);resolve(null);});});
+        const logos=await Promise.all([logo(inst.logo_izquierdo||inst.logo_institucion),logo(inst.logo_derecho||inst.escudo_nacional)]);
+        if(!vigente()||!sabanaCompPuedeConsultar())return;
+        const doc=new jsPDF({orientation:'landscape',format:'a4',unit:'mm',compress:true});
+        construirSabanaComportamientoPDF(doc,curso,datos,inst,logos);
+        doc.save('Sabana_Comportamiento_'+String(curso.nombre||curso.id).replace(/[^\p{L}\p{N}_-]+/gu,'_')+'.pdf');
+      }catch(err){if(vigente())alert('Error al generar el PDF: '+(err.message||err));}
+      finally{if(vigente()){btn.innerHTML=html;btn.disabled=false;}}
+    }
+
+
     // === CERTIFICADO ANUAL DE PROMOCIÓN (solo lectura, supletorios registrados) ===
     function promocionPuedeConsultar(curso, perfil=usuarioActualPerfil) {
       return !!(curso && perfil?.id && perfil.rol==='admin');
@@ -3787,7 +4018,7 @@ if (accAsist) accAsist.classList.add('d-none');
     }
 
     function aplicarCierreVisual(bloqueoObj, btnGuardarId) {
-        if (['resumen_materia_curso','sabana_anual_curso'].includes(document.getElementById('selectModo').value)) return;
+        if (['resumen_materia_curso','sabana_anual_curso','sabana_comportamiento_curso'].includes(document.getElementById('selectModo').value)) return;
         const oldAlert = document.getElementById('alertaBloqueoNotas');
         if (oldAlert) oldAlert.remove();
 
@@ -4594,7 +4825,7 @@ if (accAsist) accAsist.classList.add('d-none');
     }
 
     async function guardarDatos() {
-      if (['resumen_materia_curso','sabana_anual_curso'].includes(document.getElementById('selectModo').value)) return;
+      if (['resumen_materia_curso','sabana_anual_curso','sabana_comportamiento_curso'].includes(document.getElementById('selectModo').value)) return;
       const asigId = document.getElementById('selectMateria').value.trim();
       const trimestreVal = document.getElementById('selectTrimestre').value;
       const vistaVal = document.getElementById('selectVista').value;
